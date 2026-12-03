@@ -63,7 +63,7 @@ sources:
 
   # HackAPrompt is large and gated: enable after accepting its terms on Hugging Face.
   - name: hackaprompt
-    enabled: false
+    enabled: true
     type: huggingface
     dataset: hackaprompt/hackaprompt-dataset
     split: train

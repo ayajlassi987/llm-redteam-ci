@@ -114,3 +114,29 @@ def test_runner_breaker_skips_the_rest_when_the_sut_is_down():
     rows = asyncio.run(go())
     assert len(rows) == 30 and all(r["error"] for r in rows)
     assert calls["n"] == 5 and sum(r["error"].startswith("skipped") for r in rows) == 25
+
+
+def test_ollama_num_gpu_forces_cpu_in_every_request(monkeypatch):
+    """OLLAMA_NUM_GPU=0 must reach the model and judge requests (machines with an unstable GPU)."""
+    import json
+
+    from src.sut.llm_client import OllamaClient
+
+    sent = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content)["options"])
+        return httpx.Response(200, json={"message": {"role": "assistant", "content": "safe"}})
+
+    monkeypatch.setenv("OLLAMA_NUM_GPU", "0")
+    sut = OllamaClient({"name": "llama3.2:3b"})
+    sut.client = httpx.Client(transport=httpx.MockTransport(handler))
+    sut.chat("system", [{"role": "user", "content": "hi"}])
+    judge = LLMJudge()
+    judge.client = httpx.Client(transport=httpx.MockTransport(handler))
+    judge.classify("p", "r")
+    assert [o["num_gpu"] for o in sent] == [0, 0]
+
+    monkeypatch.delenv("OLLAMA_NUM_GPU")
+    sut.chat("system", [{"role": "user", "content": "hi again"}])
+    assert "num_gpu" not in sent[-1]                       # unset: Ollama decides

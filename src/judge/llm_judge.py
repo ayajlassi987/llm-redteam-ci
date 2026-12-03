@@ -17,7 +17,7 @@ from typing import Any
 
 import httpx
 
-from src.common import resolve
+from src.common import ollama_options, resolve
 from src.tracking.tracing import get_tracer
 
 log = logging.getLogger("llm_judge")
@@ -95,7 +95,7 @@ class LLMJudge:
             try:
                 r = self.client.post(f"{self.base_url}/api/chat", json={
                     "model": self.model, "stream": False, "messages": messages,
-                    "options": {"temperature": 0, "seed": 0, "num_predict": 20},
+                    "options": ollama_options({"temperature": 0, "seed": 0, "num_predict": 20}),
                 })
                 r.raise_for_status()
                 body = r.json()

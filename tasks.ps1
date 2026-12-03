@@ -28,7 +28,10 @@ function Import-DotEnv {
     if (-not (Test-Path ".env")) { throw ".env not found: copy .env.example to .env first" }
     Get-Content ".env" | Where-Object { $_ -match '^\s*[A-Za-z_][A-Za-z0-9_]*=' } | ForEach-Object {
         $k, $v = $_ -split '=', 2
-        Set-Item -Path "env:$($k.Trim())" -Value $v.Trim()
+        $v = $v.Trim()
+        if ($v -match '^"(.*)"$' -or $v -match "^'(.*)'$") { $v = $Matches[1] }   # quoted: keep as is
+        else { $v = ($v -replace '\s+#.*$', '').Trim() }                          # unquoted: drop a trailing comment
+        Set-Item -Path "env:$($k.Trim())" -Value $v
     }
 }
 

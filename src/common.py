@@ -38,6 +38,14 @@ def ollama_url(configured: str) -> str:
     return url.rstrip("/")
 
 
+def ollama_options(options: dict[str, Any]) -> dict[str, Any]:
+    """Options of an Ollama request. OLLAMA_NUM_GPU sets how many model layers go to the GPU:
+    0 = CPU only, whatever Ollama would choose. Use it on machines whose GPU is unstable under
+    sustained load (see docs/runbook.md); unset = Ollama decides."""
+    n = os.getenv("OLLAMA_NUM_GPU", "").strip()
+    return {**options, "num_gpu": int(n)} if n else options
+
+
 def setup_logging(level: str | None = None) -> None:
     # Windows consoles default to cp1252: a library printing an emoji (MLflow does) or a French / Spanish
     # prompt in a log line would crash the stage with UnicodeEncodeError. Replace what cannot be encoded.
@@ -48,7 +56,7 @@ def setup_logging(level: str | None = None) -> None:
         level=(level or os.getenv("LOG_LEVEL") or "INFO").upper(),
         format="%(asctime)s %(levelname)-7s %(name)s | %(message)s",
     )
-    for noisy in ("httpx", "httpcore", "urllib3"):
+    for noisy in ("httpx", "httpx2", "httpcore", "urllib3", "huggingface_hub", "datasets", "filelock"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
 

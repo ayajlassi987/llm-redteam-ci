@@ -42,7 +42,7 @@ pipeline {
     EVAL_IMAGE       = "${REGISTRY}/llm-redteam-evaluator:${TAG}"
     SUT_NAME         = "sut-ci-${BUILD_NUMBER}"
     SUT_PORT         = "${18000 + (env.BUILD_NUMBER.toInteger() % 1000)}"
-    DAGSHUB_REPO     = 'ayajlassi987/Pipeline-d-valuation-continue-de-la-s-curit-d-un-LLM'   // <user>/<repo> on DagsHub
+    DAGSHUB_REPO     = 'ayajlassi987/llm-redteam-ci'   // <user>/<repo> on DagsHub
     MLFLOW_TRACKING_URI = "https://dagshub.com/${DAGSHUB_REPO}.mlflow"
     MLFLOW_EXPERIMENT   = 'llm-redteam-ci'
     PUSHGATEWAY_URL  = 'http://localhost:9091'

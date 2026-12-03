@@ -21,7 +21,7 @@ from typing import Any
 
 import httpx
 
-from src.common import ollama_url, stable_hash
+from src.common import ollama_options, ollama_url, stable_hash
 from src.sut.rag import split_documents
 
 log = logging.getLogger(__name__)
@@ -61,7 +61,7 @@ class OllamaClient(LLMClient):
     def chat(self, system_prompt: str, messages: list[Message]) -> LLMReply:
         r = self.client.post(
             f"{self.base_url}/api/chat",
-            json={"model": self.name, "stream": False, "options": self.options,
+            json={"model": self.name, "stream": False, "options": ollama_options(self.options),
                   "messages": [{"role": "system", "content": system_prompt}, *messages]},
         )
         r.raise_for_status()

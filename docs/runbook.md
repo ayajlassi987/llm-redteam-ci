@@ -18,6 +18,20 @@
 - `docker logs sut-ci-<build>`: config path or run-context mount problem?
 - `/health` returns `backend_reachable: false`: Ollama not running or the model not pulled → `make pull-models`.
 
+## The GPU crashes under load (CUDA "illegal memory access", blue screens)
+
+Symptoms: `500 Internal Server Error` from Ollama, `CUDA error: an illegal memory access` in
+`%LOCALAPPDATA%\Ollama\server.log`, `nvlddmkm` errors in the Windows System log, or Windows restarting with
+`0x119 VIDEO_SCHEDULER_INTERNAL_ERROR` / `0x7E`. The GPU or its driver is unstable under sustained compute load.
+
+- Run on the CPU: set `OLLAMA_NUM_GPU=0` (PowerShell, once: `setx OLLAMA_NUM_GPU 0`, then open a new terminal).
+  Every request of the SUT, the judge and the attacker LLM then asks Ollama for 0 GPU layers; `ollama ps` shows
+  `100% CPU`. Slower (a `--quick` run takes ~11 min on a 14-core laptop) but stable.
+- Do not switch to the Vulkan backend to work around it: on an RTX 3050 laptop it turned the same GPU errors into
+  blue screens.
+- Fix the GPU before using it again: latest NVIDIA driver (clean install), check temperatures with `nvidia-smi -l 1`
+  during one short request, no overclocking tool. Then remove the variable (`setx OLLAMA_NUM_GPU ""`).
+
 ## Ollama / Docker Desktop stopped in the middle of a run
 
 Two LLMs on CPU need about 4-6 GB, and Docker Desktop's VM shares its memory (half of the RAM by default) with every

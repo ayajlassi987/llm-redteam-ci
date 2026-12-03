@@ -53,11 +53,12 @@ as a nested repository and leaves it alone. To hide it there completely, add `Do
 1. https://dagshub.com → *Sign in with GitHub* → **Create** → *Connect a repository* → GitHub →
    `llm-redteam-ci`. DagsHub then hosts a DVC remote and an MLflow server for that repository.
 2. Avatar → *Your settings* → *Tokens* → copy the default token (or *Generate new token*).
-3. Edit `.env` (the repository **name only**, the scripts append `.dvc` / `.mlflow`):
+3. Edit `.env`. `DAGSHUB_REPO` is the name of the DagsHub repository from step 1, **name only** (the scripts
+   append `.dvc` / `.mlflow`). Keep comments on their own lines, never after a value:
 
    ```ini
    DAGSHUB_USER=ayajlassi987
-   DAGSHUB_REPO=llm-redteam-ci          # the name of the DagsHub repository from step 1
+   DAGSHUB_REPO=llm-redteam-ci
    DAGSHUB_TOKEN=<the token>
    ```
 

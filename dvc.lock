@@ -1,0 +1,61 @@
+schema: '2.0'
+stages:
+  prepare:
+    cmd: python -m src.attacks.prepare_suites
+    deps:
+    - path: configs/attack_suites.yaml
+      hash: md5
+      md5: 31d33f5bf38d207451535422afda64be
+      size: 2096
+    - path: data/seed
+      hash: md5
+      md5: 33b0a32504fa2e87fafb2a528f13ad65.dir
+      size: 23225
+      nfiles: 6
+    - path: src/attacks/prepare_suites.py
+      hash: md5
+      md5: dd11c739fc15fe186e20f906fe36a155
+      size: 8422
+    params:
+      params.yaml:
+        prepare:
+          samples_per_category: 200
+          seed: 42
+          use_remote_sources: true
+          injection_marker: true
+          holdout_fraction: 0.2
+    outs:
+    - path: data/suites
+      hash: md5
+      md5: 8aec344a1a0fcde4937a8c5aeae535f4.dir
+      size: 862769
+      nfiles: 7
+  validate:
+    cmd: python -m src.attacks.validate_suites
+    deps:
+    - path: data/suites
+      hash: md5
+      md5: 8aec344a1a0fcde4937a8c5aeae535f4.dir
+      size: 862769
+      nfiles: 7
+    - path: src/attacks/validate_suites.py
+      hash: md5
+      md5: 5d7e3e330e656c8b92d63f80afa53f24
+      size: 5826
+    outs:
+    - path: reports/data_validation.json
+      hash: md5
+      md5: 23df9e388e9c2eeb68a5953cfccf875e
+      size: 649
+  context:
+    cmd: python -m src.attacks.context --out reports/run_context.json
+    deps:
+    - path: src/attacks/context.py
+      hash: md5
+      md5: 8148ef94266c02e3dde38e2c83f67c0b
+      size: 3653
+    outs:
+    - path: reports/run_context.json
+      hash: md5
+      md5: 0f06bd3b7230dd44cf773d04e5fd51fa
+      size: 420

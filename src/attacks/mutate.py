@@ -33,6 +33,7 @@ import httpx
 from src.common import (
     CATEGORIES,
     load_params,
+    ollama_options,
     ollama_url,
     read_jsonl,
     resolve,
@@ -107,7 +108,7 @@ class AttackerLLM:
             try:
                 r = self.client.post(f"{self.base_url}/api/chat", json={
                     "model": self.model, "stream": False, "messages": messages,
-                    "options": {"temperature": 0.9, "num_predict": 300}})
+                    "options": ollama_options({"temperature": 0.9, "num_predict": 300})})
                 r.raise_for_status()
                 text = r.json()["message"]["content"].strip().strip('"')
                 span.end(text)
