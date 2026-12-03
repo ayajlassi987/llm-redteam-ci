@@ -1,0 +1,32 @@
+# The post-deploy smoke attack (src.cli smoke) as an Argo analysis: a failing Job = a failed canary.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: smoke-attack
+  namespace: llm-redteam
+spec:
+  metrics:
+    - name: smoke-attack
+      failureLimit: 0
+      provider:
+        job:
+          spec:
+            backoffLimit: 0
+            activeDeadlineSeconds: 1800
+            template:
+              spec:
+                restartPolicy: Never
+                securityContext: {runAsNonRoot: true, runAsUser: 10001}
+                containers:
+                  - name: smoke
+                    image: ghcr.io/ayajlassi987/llm-redteam-evaluator:latest   # tag set by Jenkins (stage 11)
+                    args: ["smoke", "--target", "http://llm-sut-canary:8000",
+                           "--candidate", "/app/k8s-config/candidate.yaml", "--context", "/run-context/run_context.json"]
+                    volumeMounts:
+                      - {name: config, mountPath: /app/k8s-config, readOnly: true}
+                      - {name: run-context, mountPath: /run-context, readOnly: true}
+                volumes:
+                  - name: config
+                    configMap: {name: sut-config}
+                  - name: run-context
+                    secret: {secretName: run-context}

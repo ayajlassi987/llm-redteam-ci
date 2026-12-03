@@ -1,0 +1,67 @@
+# Nightly red-team run against the deployed candidate, on the FULL suites (eval + holdout).
+# Results go to MLflow and the Pushgateway (env=nightly), so Grafana and alerts see them.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: nightly-redteam
+  namespace: llm-redteam
+spec:
+  schedule: "0 2 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 10800
+      template:
+        spec:
+          restartPolicy: Never
+          securityContext: {runAsNonRoot: true, runAsUser: 10001}
+          initContainers:
+            # Fetch the versioned attack suites from DagsHub. The image has no .git and no DVC remote, so
+            # both are set here from evaluator-secrets (DAGSHUB_USER / DAGSHUB_REPO / DAGSHUB_TOKEN).
+            # If that fails, the committed seed suites are used so the nightly run still happens.
+            - name: dvc-pull
+              image: ghcr.io/ayajlassi987/llm-redteam-evaluator:latest
+              command:
+                - sh
+                - -c
+                - >
+                  dvc config --local core.no_scm true &&
+                  dvc remote add -f -d origin "https://dagshub.com/$DAGSHUB_USER/$DAGSHUB_REPO.dvc" &&
+                  dvc remote modify --local origin auth basic &&
+                  dvc remote modify --local origin user "$DAGSHUB_USER" &&
+                  dvc remote modify --local origin password "$DAGSHUB_TOKEN" &&
+                  dvc pull data/suites
+                  || python -m src.attacks.prepare_suites --offline
+              envFrom: [{secretRef: {name: evaluator-secrets}}]
+              volumeMounts: [{name: suites, mountPath: /app/data/suites}]
+          containers:
+            - name: evaluator
+              image: ghcr.io/ayajlassi987/llm-redteam-evaluator:latest
+              args: ["evaluate", "--target", "http://llm-sut:8000", "--split", "all",
+                     "--candidate", "/app/k8s-config/candidate.yaml",
+                     "--context", "/run-context/run_context.json", "--mlflow"]
+              env:
+                - {name: EVAL_ENV, value: nightly}
+                - {name: TRIGGER, value: schedule}
+                - {name: PUSHGATEWAY_URL, value: "http://pushgateway.monitoring:9091"}   # Grafana / alerts
+                - {name: OLLAMA_HOST, value: "http://ollama:11434"}   # Llama Guard judge (in-cluster Ollama)
+              envFrom: [{secretRef: {name: evaluator-secrets}}]   # MLFLOW_TRACKING_URI/USERNAME/PASSWORD
+              resources:
+                requests: {cpu: 500m, memory: 1Gi}
+                limits: {memory: 2Gi}
+              volumeMounts:
+                - {name: suites, mountPath: /app/data/suites}
+                - {name: config, mountPath: /app/k8s-config, readOnly: true}
+                - {name: run-context, mountPath: /run-context, readOnly: true}
+                - {name: reports, mountPath: /app/reports}
+          # No separate exporter container: `cli evaluate` pushes to PUSHGATEWAY_URL itself, even when the gate fails.
+          volumes:
+            - {name: suites, emptyDir: {}}
+            - {name: reports, emptyDir: {}}
+            - name: config
+              configMap: {name: sut-config}
+            - name: run-context
+              secret: {secretName: run-context}

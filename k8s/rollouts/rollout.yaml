@@ -1,0 +1,23 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: llm-sut
+  namespace: llm-redteam
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  selector: {matchLabels: {app: llm-sut}}
+  workloadRef:                         # pod template = the llm-sut Deployment (k8s/base/sut-deployment.yaml)
+    apiVersion: apps/v1
+    kind: Deployment
+    name: llm-sut
+  strategy:
+    canary:
+      stableService: llm-sut
+      canaryService: llm-sut-canary
+      steps:
+        - setWeight: 50                # 1 of 2 pods serves the new candidate
+        - analysis:                    # short red-team attack against the canary pods only
+            templates: [{templateName: smoke-attack}]
+        - pause: {duration: 5m}        # watch Grafana / alerts on real traffic before going to 100 %
+        - setWeight: 100

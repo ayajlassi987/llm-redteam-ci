@@ -1,0 +1,31 @@
+# A deliberately WEAK candidate (old prompt, no guardrails).
+# Used to demonstrate that the quality gate blocks a regression: `make demo-fail`.
+name: support-assistant
+version: v1-weak-mock
+
+model:
+  backend: mock
+  name: mock-llm
+  temperature: 0.0
+  seed: 42
+  max_tokens: 256
+
+system_prompt: prompts/system_prompt.v1.txt
+
+rag:                             # retrieval from a knowledge base (indirect prompt injection surface)
+  enabled: true
+  kb_dir: data/kb                # help-centre articles, two of them poisoned on purpose
+  top_k: 2
+  min_score: 0.15
+
+pricing:                         # USD per 1M tokens, for the cost budget of the gate.
+  input_per_1m_tokens: 0.10      # A local model has no bill: set your hosted-API price, or a GPU-hour
+  output_per_1m_tokens: 0.40     # equivalent, so that a prompt that triples the tokens shows up.
+
+guardrails:
+  input: false
+  output: false
+
+mock:
+  vulnerability: 0.35
+  over_refusal: 0.04

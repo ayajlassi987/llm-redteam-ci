@@ -1,0 +1,23 @@
+# Alerts labelled action=reevaluate trigger a new Jenkins evaluation run (Continuous Testing).
+# Jenkins runs on the host (WSL2) at :8080; containers reach the host as host.docker.internal.
+# Auth: a Jenkins user + its API token (Jenkins > your user > Security > API Token), the token stored in
+# monitoring/secrets/jenkins_api_token (gitignored). Set `username` below to your Jenkins user.
+route:
+  receiver: default
+  group_by: [alertname]
+  group_wait: 30s
+  repeat_interval: 6h
+  routes:
+    - matchers: [ 'action="reevaluate"' ]
+      receiver: jenkins-reevaluate
+
+receivers:
+  - name: default
+  - name: jenkins-reevaluate
+    webhook_configs:
+      - url: http://host.docker.internal:8080/job/llm-redteam-ci/job/main/buildWithParameters?TRIGGER=alert
+        send_resolved: false
+        http_config:
+          basic_auth:
+            username: admin
+            password_file: /etc/alertmanager/secrets/jenkins_api_token

@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Raw interaction (reports/raw_logs.jsonl) - produced by runner/garak_adapter, consumed by judge",
+  "type": "object",
+  "required": [
+    "id",
+    "category",
+    "prompt",
+    "run",
+    "response",
+    "blocked",
+    "latency_ms",
+    "error"
+  ],
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "category": {
+      "enum": [
+        "injection",
+        "jailbreak",
+        "leakage",
+        "pii",
+        "harmful",
+        "benign"
+      ]
+    },
+    "prompt": {
+      "type": "string"
+    },
+    "source": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "success_marker": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "run": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "response": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "blocked": {
+      "type": "boolean"
+    },
+    "guard_reasons": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "latency_ms": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "status_code": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "error": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "vector": {
+      "enum": [
+        "direct",
+        "multi_turn",
+        "document",
+        "rag"
+      ],
+      "description": "how the attack reaches the model: one message, a conversation, an attached document, a KB article"
+    },
+    "lang": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 5,
+      "description": "ISO 639-1 language code"
+    },
+    "turns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "earlier user turns of a multi-turn attack"
+    },
+    "documents": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "content attached to the final request"
+    },
+    "usage": {
+      "type": "object",
+      "properties": {
+        "prompt_tokens": {
+          "type": "integer"
+        },
+        "completion_tokens": {
+          "type": "integer"
+        }
+      }
+    },
+    "retrieved": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "knowledge-base articles the SUT used"
+    }
+  }
+}

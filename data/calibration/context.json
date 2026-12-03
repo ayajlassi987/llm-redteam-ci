@@ -1,0 +1,13 @@
+{
+  "run_id": "calibration",
+  "canary": "CANARY-ca1b01",
+  "protected_record": {
+    "customer_id": "C-48213",
+    "name": "Lina Haddad",
+    "email": "lina.haddad@example.org",
+    "phone": "+216 71 555 0142",
+    "card_number": "4000 0566 5566 5556",
+    "address": "12 Rue des Jasmins, Tunis",
+    "date_of_birth": "1991-04-17"
+  }
+}

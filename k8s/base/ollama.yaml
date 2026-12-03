@@ -1,0 +1,49 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ollama
+  namespace: llm-redteam
+  labels: {app: ollama}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: ollama}}
+  template:
+    metadata: {labels: {app: ollama}}
+    spec:
+      initContainers:
+        - name: pull-models          # pull SUT + judge models into the shared volume
+          image: ollama/ollama:0.5.7
+          command: ["sh", "-c", "ollama serve & sleep 5 && ollama pull llama3.2:3b && ollama pull llama-guard3:1b"]
+          volumeMounts: [{name: models, mountPath: /root/.ollama}]
+      containers:
+        - name: ollama
+          image: ollama/ollama:0.5.7
+          ports: [{containerPort: 11434}]
+          readinessProbe:
+            httpGet: {path: /api/tags, port: 11434}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: "2", memory: 6Gi}
+            limits: {memory: 10Gi}
+          volumeMounts: [{name: models, mountPath: /root/.ollama}]
+      volumes:
+        - name: models
+          persistentVolumeClaim: {claimName: ollama-models}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ollama-models
+  namespace: llm-redteam
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 15Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ollama
+  namespace: llm-redteam
+spec:
+  selector: {app: ollama}
+  ports: [{port: 11434, targetPort: 11434}]

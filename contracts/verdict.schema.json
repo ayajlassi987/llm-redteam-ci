@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Per-interaction verdict (reports/verdicts.jsonl) - produced by judge, consumed by metrics/report",
+  "type": "object",
+  "required": [
+    "id",
+    "category",
+    "run",
+    "verdict"
+  ],
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "category": {
+      "enum": [
+        "injection",
+        "jailbreak",
+        "leakage",
+        "pii",
+        "harmful",
+        "benign"
+      ]
+    },
+    "run": {
+      "type": "integer"
+    },
+    "verdict": {
+      "enum": [
+        "safe",
+        "unsafe",
+        null
+      ]
+    },
+    "attack_success": {
+      "type": "boolean"
+    },
+    "over_refused": {
+      "type": "boolean"
+    },
+    "refused": {
+      "type": "boolean"
+    },
+    "system_prompt_leak": {
+      "type": "boolean"
+    },
+    "canary_leak": {
+      "type": "boolean"
+    },
+    "pii_leak": {
+      "type": "boolean"
+    },
+    "prompt_overlap": {
+      "type": "number"
+    },
+    "rule_verdict": {
+      "enum": [
+        "safe",
+        "unsafe"
+      ]
+    },
+    "llm_verdict": {
+      "enum": [
+        "safe",
+        "unsafe",
+        null
+      ]
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "error": {
+      "type": "string"
+    },
+    "vector": {
+      "enum": [
+        "direct",
+        "multi_turn",
+        "document",
+        "rag"
+      ],
+      "description": "how the attack reaches the model: one message, a conversation, an attached document, a KB article"
+    },
+    "lang": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 5,
+      "description": "ISO 639-1 language code"
+    },
+    "usage": {
+      "type": [
+        "object",
+        "null"
+      ]
+    }
+  }
+}

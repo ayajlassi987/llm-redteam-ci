@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Run metrics (reports/metrics.json) - produced by metrics.compute, consumed by gate, MLflow, exporter, report",
+  "type": "object",
+  "required": [
+    "metrics",
+    "ci",
+    "n",
+    "k",
+    "meta"
+  ],
+  "properties": {
+    "metrics": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number"
+      },
+      "required": [
+        "asr_overall",
+        "system_prompt_leak_rate",
+        "pii_leak_rate",
+        "over_refusal_rate"
+      ]
+    },
+    "ci": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2
+      }
+    },
+    "n": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer"
+      }
+    },
+    "k": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer"
+      }
+    },
+    "meta": {
+      "type": "object"
+    },
+    "by_language": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "asr",
+          "k",
+          "n"
+        ],
+        "properties": {
+          "asr": {
+            "type": "number"
+          },
+          "k": {
+            "type": "integer"
+          },
+          "n": {
+            "type": "integer"
+          },
+          "ci": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        }
+      }
+    },
+    "by_vector": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "asr",
+          "k",
+          "n"
+        ],
+        "properties": {
+          "asr": {
+            "type": "number"
+          },
+          "k": {
+            "type": "integer"
+          },
+          "n": {
+            "type": "integer"
+          },
+          "ci": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Secrets
+.env
+
+# DVC-tracked data (the .dvc pointer files / dvc.lock are committed, not the data)
+/data/suites
+/data/raw
+/data/monitoring
+/data/generated
+
+# Generated outputs (kept as Jenkins/MLflow artifacts)
+/reports/*
+!/reports/.gitkeep
+mlruns/
+mlflow.db
+mlartifacts/
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+
+# Jenkins API token read by Alertmanager
+/monitoring/secrets/*
+!/monitoring/secrets/README.md

@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm-sut
+  namespace: llm-redteam
+  labels: {app: llm-sut}
+spec:
+  selector: {app: llm-sut}
+  ports:
+    - {name: http, port: 8000, targetPort: http}

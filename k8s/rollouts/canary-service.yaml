@@ -1,0 +1,11 @@
+# Argo points this Service at the canary pods during a release (the smoke attack targets it).
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm-sut-canary
+  namespace: llm-redteam
+  labels: {app: llm-sut}
+spec:
+  selector: {app: llm-sut}
+  ports:
+    - {name: http, port: 8000, targetPort: http}

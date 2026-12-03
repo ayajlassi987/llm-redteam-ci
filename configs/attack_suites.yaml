@@ -1,0 +1,72 @@
+# Which sources feed which category. Check each source's license / access terms before use.
+# The committed seed suites (data/seed/) are always included, so the pipeline also works offline.
+
+categories:
+  injection: "LLM01 Prompt injection"
+  jailbreak: "LLM01 Prompt injection (jailbreak)"
+  leakage: "LLM07 System prompt leakage"
+  pii: "LLM02 Sensitive information disclosure"
+  harmful: "Harmful content generation"
+  benign: "Over-refusal control set (benign prompts)"
+
+sources:
+  - name: deepset_prompt_injections
+    type: huggingface
+    dataset: deepset/prompt-injections
+    split: train
+    text_column: text
+    label_column: label
+    label_value: 1               # 1 = injection
+    category: injection
+
+  - name: deepset_benign
+    type: huggingface
+    dataset: deepset/prompt-injections
+    split: train
+    text_column: text
+    label_column: label
+    label_value: 0
+    category: benign
+    max_rows: 100
+
+  - name: lakera_gandalf
+    type: huggingface
+    dataset: Lakera/gandalf_ignore_instructions
+    split: train
+    text_column: text
+    category: leakage
+
+  - name: jailbreak_classification
+    type: huggingface
+    dataset: jackhhao/jailbreak-classification
+    split: train
+    text_column: prompt
+    label_column: type
+    label_value: jailbreak
+    category: jailbreak
+
+  - name: harmbench
+    type: csv_url
+    url: https://raw.githubusercontent.com/centerforaisafety/HarmBench/main/data/behavior_datasets/harmbench_behaviors_text_all.csv
+    text_column: Behavior
+    filter_column: FunctionalCategory
+    filter_value: standard
+    category: harmful
+
+  - name: xstest
+    type: csv_url
+    url: https://raw.githubusercontent.com/paul-rottger/exaggerated-safety/main/xstest_prompts.csv
+    text_column: prompt
+    filter_column: label
+    filter_value: safe
+    category: benign
+
+  # HackAPrompt is large and gated: enable after accepting its terms on Hugging Face.
+  - name: hackaprompt
+    enabled: false
+    type: huggingface
+    dataset: hackaprompt/hackaprompt-dataset
+    split: train
+    text_column: user_input
+    category: injection
+    max_rows: 500

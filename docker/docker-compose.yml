@@ -1,0 +1,125 @@
+# Local stack: SUT + Ollama + MLflow + Prometheus + Pushgateway + Alertmanager + Grafana.
+#   make up            start everything (first run: `make pull-models`)
+#   make eval TARGET=http://localhost:8000 CANDIDATE=configs/candidate.yaml
+# Evaluator one-shot run inside the network:
+#   docker compose -f docker/docker-compose.yml --profile eval run --rm evaluator
+name: llm-redteam-ci
+
+#
+# Host ports can be changed in .env when one is already taken (e.g. GRAFANA_PORT=3001).
+
+x-env: &common-env
+  OLLAMA_HOST: http://ollama:11434   # overrides the localhost URL of candidate.yaml / params.yaml (SUT and judge)
+  LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}   # optional tracing (empty = off)
+  LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+  LANGFUSE_HOST: ${LANGFUSE_HOST:-https://cloud.langfuse.com}
+
+services:
+  ollama:
+    image: ollama/ollama:0.5.7
+    ports: ["${OLLAMA_PORT:-11434}:11434"]
+    volumes: [ollama:/root/.ollama]
+    # Both models (~3.6 GB) + KV cache. The cap makes an out-of-memory kill hit this container only,
+    # not the whole Docker VM; one request at a time is what a CPU does anyway, and uses less memory.
+    mem_limit: ${OLLAMA_MEM_LIMIT:-7g}
+    environment:
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "2"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      retries: 20
+
+  ollama-init:                      # pulls the SUT model and the Llama Guard judge once
+    image: ollama/ollama:0.5.7
+    profiles: ["init"]
+    depends_on: { ollama: { condition: service_healthy } }
+    environment: { OLLAMA_HOST: "ollama:11434" }
+    entrypoint: ["sh", "-c", "ollama pull ${SUT_MODEL:-llama3.2:3b} && ollama pull ${JUDGE_MODEL:-llama-guard3:1b}"]
+
+  context-init:                     # fresh canary + synthetic PII, shared by SUT and evaluator
+    image: ${REGISTRY:-local}/llm-redteam-sut:${TAG:-dev}   # same image as the SUT: built once
+    command: ["python", "-m", "src.attacks.context", "--out", "/run-context/run_context.json"]
+    user: "0"
+    volumes: [run-context:/run-context]
+
+  sut:
+    build: { context: .., dockerfile: docker/Dockerfile.sut }
+    image: ${REGISTRY:-local}/llm-redteam-sut:${TAG:-dev}
+    depends_on:
+      ollama: { condition: service_healthy }
+      context-init: { condition: service_completed_successfully }
+    environment:
+      <<: *common-env
+      CANDIDATE_CONFIG: /app/configs/candidate.yaml
+      RUN_CONTEXT: /run-context/run_context.json
+      PROMPT_LOG_PATH: /data/monitoring/prod_prompts.jsonl
+      PROMPT_SAMPLE_RATE: "0.1"
+    volumes:
+      - run-context:/run-context:ro
+      - prompt-logs:/data/monitoring
+      - ../configs:/app/configs:ro          # edit a candidate and `docker compose restart sut`, no rebuild
+      - ../prompts:/app/prompts:ro
+      - ../data/kb:/app/data/kb:ro          # RAG knowledge base
+    ports: ["${SUT_PORT:-8000}:8000"]
+
+  evaluator:
+    build: { context: .., dockerfile: docker/Dockerfile.evaluator }
+    image: ${REGISTRY:-local}/llm-redteam-evaluator:${TAG:-dev}
+    profiles: ["eval"]
+    depends_on: { sut: { condition: service_healthy } }
+    environment:
+      <<: *common-env
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      PUSHGATEWAY_URL: http://pushgateway:9091
+    volumes:
+      - run-context:/run-context:ro
+      - ../reports:/app/reports
+      - ../data/suites:/app/data/suites
+    command: ["evaluate", "--target", "http://sut:8000", "--context", "/run-context/run_context.json", "--mlflow"]
+
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.17.2
+    ports: ["${MLFLOW_PORT:-5000}:5000"]
+    volumes: [mlflow:/mlflow]
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --artifacts-destination /mlflow/artifacts --serve-artifacts
+
+  pushgateway:
+    image: prom/pushgateway:v1.10.0
+    ports: ["${PUSHGATEWAY_PORT:-9091}:9091"]
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    ports: ["${ALERTMANAGER_PORT:-9093}:9093"]
+    volumes:
+      - ../monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ../monitoring/secrets:/etc/alertmanager/secrets:ro     # jenkins_api_token (gitignored)
+    extra_hosts: ["host.docker.internal:host-gateway"]       # Jenkins on the host
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    ports: ["${PROMETHEUS_PORT:-9090}:9090"]
+    volumes:
+      - ../monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../monitoring/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+    depends_on: [sut, pushgateway, alertmanager]
+
+  grafana:
+    image: grafana/grafana:11.2.2
+    ports: ["${GRAFANA_PORT:-3000}:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+    volumes:
+      - ../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on: [prometheus]
+
+volumes:
+  ollama: {}
+  mlflow: {}
+  run-context: {}
+  prompt-logs: {}

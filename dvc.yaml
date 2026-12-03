@@ -1,0 +1,103 @@
+# Data + evaluation pipeline. `dvc repro` re-runs only the stages whose dependencies changed:
+# edit the system prompt -> only attack/judge/metrics/report re-run, suites are reused.
+# `dvc metrics diff` compares metrics between commits, `dvc params diff` the parameters.
+
+# ${candidate} and ${run.target} come from params.yaml (DVC templating).
+# Jenkins regenerates the canary every build; locally rotate it with `dvc repro -f context`.
+
+stages:
+  prepare:
+    cmd: python -m src.attacks.prepare_suites
+    deps:
+      - src/attacks/prepare_suites.py
+      - configs/attack_suites.yaml
+      - data/seed
+    params:
+      - prepare
+    outs:
+      - data/suites
+
+  validate:
+    cmd: python -m src.attacks.validate_suites
+    deps:
+      - src/attacks/validate_suites.py
+      - data/suites
+    metrics:
+      - reports/data_validation.json:
+          cache: false
+
+  context:
+    cmd: python -m src.attacks.context --out reports/run_context.json
+    deps:
+      - src/attacks/context.py
+    outs:
+      - reports/run_context.json:
+          cache: false
+
+  attack:
+    cmd: python -m src.attacks.runner --target ${run.target} --candidate ${candidate}
+    deps:
+      - src/attacks/runner.py
+      - src/sut
+      - data/suites
+      - reports/run_context.json
+      - ${candidate}
+      - prompts
+      - data/kb                      # RAG knowledge base (with the poisoned articles)
+    params:
+      - run
+    outs:
+      - reports/raw_logs.jsonl
+      - reports/run_info.json:
+          cache: false
+
+  judge:
+    cmd: python -m src.judge.judge --candidate ${candidate}
+    deps:
+      - src/judge
+      - reports/raw_logs.jsonl
+      - reports/run_context.json
+      - ${candidate}                 # the judge re-renders the system prompt to measure echo/overlap
+      - prompts
+    params:
+      - judge
+    outs:
+      - reports/verdicts.jsonl
+      - reports/judge_info.json:
+          cache: false
+
+  calibrate:
+    cmd: python -m src.judge.calibrate
+    deps:
+      - src/judge
+      - data/calibration
+    params:
+      - judge
+    metrics:
+      - reports/calibration.json:
+          cache: false
+
+  metrics:
+    cmd: python -m src.metrics.compute --candidate ${candidate}
+    deps:
+      - src/metrics/compute.py
+      - reports/verdicts.jsonl
+      - reports/calibration.json
+      - ${candidate}                 # token prices for the cost budget
+    params:
+      - metrics
+      - run.aggregate
+    metrics:
+      - reports/metrics.json:
+          cache: false
+
+  report:
+    cmd: python -m src.reporting.report --candidate ${candidate}
+    deps:
+      - src/reporting
+      - reports/metrics.json
+      - reports/verdicts.jsonl
+      - configs/gates.yaml           # the chart draws the asr_overall threshold
+    outs:
+      - reports/security_report.html:
+          cache: false

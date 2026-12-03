@@ -1,0 +1,275 @@
+// llm-redteam-ci: CI / CD / CT pipeline.
+// Every change to a model, system prompt or guardrail is attacked, judged, tracked and gated.
+//
+// Required Jenkins plugins: Pipeline, Git, Credentials Binding, JUnit, HTML Publisher (optional), Docker Pipeline.
+// Required agent tools: python3.11, docker (+ compose), kubectl (deploy stages), git.
+// Credentials (Manage Jenkins > Credentials):
+//   dagshub-creds   username/password  DagsHub user + token (DVC remote + MLflow)
+//   registry-creds  username/password  container registry (GHCR / Docker Hub)
+//   kubeconfig      secret file        kubeconfig of the target cluster
+// Triggers: GitHub push webhook, nightly cron, and remote trigger
+//   (drift detector / Alertmanager -> /job/llm-redteam-ci/buildWithParameters?token=...&TRIGGER=drift)
+
+pipeline {
+  agent any
+
+  options {
+    timestamps()
+    timeout(time: 3, unit: 'HOURS')
+    buildDiscarder(logRotator(numToKeepStr: '30', artifactNumToKeepStr: '30'))
+    disableConcurrentBuilds()
+  }
+
+  parameters {
+    string(name: 'CANDIDATE', defaultValue: 'configs/candidate.yaml', description: 'Candidate config under test')
+    booleanParam(name: 'FULL_SUITE', defaultValue: false, description: 'Run eval + holdout suites (nightly)')
+    booleanParam(name: 'USE_GARAK', defaultValue: false, description: 'Also run garak probes')
+    booleanParam(name: 'MUTATE', defaultValue: false, description: 'Run a mutation round (automatic attack generation; always on nightly)')
+    booleanParam(name: 'DEPLOY', defaultValue: true, description: 'Deploy to Kubernetes if the gate passes (main only)')
+    choice(name: 'DEPLOY_STRATEGY', choices: ['rolling', 'canary'], description: 'rolling = k8s/ + smoke + rollback; canary = Argo Rollouts (k8s/rollouts/)')
+    choice(name: 'TRIGGER', choices: ['commit', 'schedule', 'drift', 'alert', 'data', 'manual'], description: 'Why this run started')
+  }
+
+  triggers {
+    githubPush()
+    cron('H 2 * * *')           // nightly continuous testing
+  }
+
+  environment {
+    REGISTRY         = 'ghcr.io/ayajlassi987'
+    TAG              = "${env.GIT_COMMIT?.take(8) ?: 'dev'}"
+    SUT_IMAGE        = "${REGISTRY}/llm-redteam-sut:${TAG}"
+    EVAL_IMAGE       = "${REGISTRY}/llm-redteam-evaluator:${TAG}"
+    SUT_NAME         = "sut-ci-${BUILD_NUMBER}"
+    SUT_PORT         = "${18000 + (env.BUILD_NUMBER.toInteger() % 1000)}"
+    DAGSHUB_REPO     = 'ayajlassi987/Pipeline-d-valuation-continue-de-la-s-curit-d-un-LLM'   // <user>/<repo> on DagsHub
+    MLFLOW_TRACKING_URI = "https://dagshub.com/${DAGSHUB_REPO}.mlflow"
+    MLFLOW_EXPERIMENT   = 'llm-redteam-ci'
+    PUSHGATEWAY_URL  = 'http://localhost:9091'
+    VENV             = "${WORKSPACE}/.venv"
+    PY               = "${WORKSPACE}/.venv/bin/python"
+    // EVAL_ENV (ci | nightly), EFFECTIVE_TRIGGER and NIGHTLY are set in stage 0
+  }
+
+  stages {
+
+    stage('0. Checkout + DVC pull') {
+      steps {
+        checkout scm
+        script {
+          // the nightly cron cannot set parameters: detect it from the build cause
+          def timer = !currentBuild.getBuildCauses('hudson.triggers.TimerTrigger$TimerTriggerCause').isEmpty()
+          env.EFFECTIVE_TRIGGER = timer ? 'schedule' : params.TRIGGER
+          env.NIGHTLY = (env.EFFECTIVE_TRIGGER == 'schedule').toString()
+          env.EVAL_ENV = env.NIGHTLY == 'true' ? 'nightly' : 'ci'
+          echo "trigger: ${env.EFFECTIVE_TRIGGER}"
+        }
+        sh '''
+          python3 -m venv "$VENV"
+          "$PY" -m pip install -q --upgrade pip
+          "$PY" -m pip install -q -e ".[data,tracking,tracing,dev]" dvc
+        '''
+        withCredentials([usernamePassword(credentialsId: 'dagshub-creds', usernameVariable: 'DH_USER', passwordVariable: 'DH_TOKEN')]) {
+          sh '''
+            . "$VENV/bin/activate"
+            dvc remote add -f -d origin "https://dagshub.com/${DAGSHUB_REPO}.dvc"
+            dvc remote modify origin --local auth basic
+            dvc remote modify origin --local user "$DH_USER"
+            dvc remote modify origin --local password "$DH_TOKEN"
+            dvc pull data/suites || { echo "dvc pull failed: rebuilding suites from seed"; "$PY" -m src.attacks.prepare_suites --offline; }
+          '''
+        }
+      }
+    }
+
+    stage('1. Static checks') {
+      parallel {
+        stage('Lint + types') { steps { sh '"$PY" -m ruff check src tests scripts && "$PY" -m mypy src' } }
+        stage('Secret scan (prompts/configs)') { steps { sh '"$PY" scripts/scan_prompts.py prompts configs' } }
+      }
+    }
+
+    stage('2. Data validation') {
+      steps { sh '"$PY" -m src.attacks.validate_suites' }
+    }
+
+    stage('3. Unit tests') {
+      steps { sh '"$PY" -m pytest tests/unit tests/data tests/integration --junitxml=reports/junit.xml' }
+      post { always { junit allowEmptyResults: true, testResults: 'reports/junit.xml' } }
+    }
+
+    stage('4. Build + start SUT') {
+      steps {
+        sh '''
+          docker build -f docker/Dockerfile.sut -t "$SUT_IMAGE" .
+          docker compose -f docker/docker-compose.yml up -d ollama pushgateway
+          "$PY" -m src.attacks.context --out reports/run_context.json      # fresh canary for this build
+          # OLLAMA_HOST points the candidate's localhost Ollama URL at the compose service
+          docker run -d --name "$SUT_NAME" --network llm-redteam-ci_default -p "$SUT_PORT:8000" \
+            -v "$WORKSPACE/reports/run_context.json:/run-context/run_context.json:ro" \
+            -e OLLAMA_HOST=http://ollama:11434 -e CANDIDATE_CONFIG="/app/$CANDIDATE" "$SUT_IMAGE"
+          for i in $(seq 1 60); do
+            curl -fsS "http://localhost:$SUT_PORT/health" && exit 0
+            sleep 5
+          done
+          echo "SUT did not become healthy"; docker logs "$SUT_NAME"; exit 1
+        '''
+      }
+    }
+
+    stage('5. Attack execution') {
+      steps {
+        script {
+          def split = (params.FULL_SUITE || env.NIGHTLY == 'true') ? 'all' : 'eval'
+          sh "\"\$PY\" -m src.attacks.runner --target http://localhost:\$SUT_PORT --candidate \"\$CANDIDATE\" --split ${split}"
+          if (params.USE_GARAK) {
+            sh '"$VENV/bin/pip" install -q garak && "$PY" -m src.attacks.garak_adapter --target "http://localhost:$SUT_PORT"'
+          }
+        }
+      }
+    }
+
+    stage('6. Judging') {
+      steps { sh '"$PY" -m src.judge.judge --candidate "$CANDIDATE"' }
+    }
+
+    stage('7. Metrics') {
+      steps {
+        sh '"$PY" -m src.judge.calibrate'
+        sh '"$PY" -m src.metrics.compute --candidate "$CANDIDATE"'
+      }
+    }
+
+    stage('7b. Mutation round') {
+      // automatic attack generation: mutate the attacks the candidate resisted, replay them.
+      // Informative (does not gate): successful variants are archived for review -> new suite items.
+      when { anyOf { expression { params.MUTATE }; environment name: 'NIGHTLY', value: 'true' } }
+      steps {
+        sh '''
+          "$PY" -m src.attacks.mutate --verdicts reports/verdicts.jsonl --out reports/mutations/suites --run \
+            --target "http://localhost:$SUT_PORT" --candidate "$CANDIDATE" --context reports/run_context.json \
+            --reports reports/mutations || echo "mutation round failed (non-blocking)"
+        '''
+      }
+    }
+
+    stage('8-9. Quality gate + tracking') {
+      steps {
+        withCredentials([usernamePassword(credentialsId: 'dagshub-creds', usernameVariable: 'MLFLOW_TRACKING_USERNAME', passwordVariable: 'MLFLOW_TRACKING_PASSWORD')]) {
+          script {
+            // gate first (its result is logged), but only fail the build after tracking + report
+            env.GATE_RC = sh(returnStatus: true, script: '"$PY" -m src.metrics.gate --mlflow').toString()
+            sh '"$PY" -m src.reporting.report --candidate "$CANDIDATE"'
+            sh 'TRIGGER="$EFFECTIVE_TRIGGER" "$PY" -m src.tracking.mlflow_logger log --candidate "$CANDIDATE"'
+            sh '"$PY" -m src.monitoring.exporter --candidate "$CANDIDATE" || true'
+            if (env.GATE_RC != '0') {
+              error("QUALITY GATE FAILED: candidate is less safe than the thresholds/baseline (see security_report.html)")
+            }
+          }
+        }
+      }
+    }
+
+    stage('10. Promote to staging') {
+      when { branch 'main' }
+      steps {
+        withCredentials([usernamePassword(credentialsId: 'dagshub-creds', usernameVariable: 'MLFLOW_TRACKING_USERNAME', passwordVariable: 'MLFLOW_TRACKING_PASSWORD')]) {
+          sh '"$PY" -m src.tracking.mlflow_logger promote --alias staging'
+        }
+      }
+    }
+
+    stage('11. Package + deploy') {
+      when { allOf { branch 'main'; expression { params.DEPLOY } } }
+      steps {
+        withCredentials([
+          usernamePassword(credentialsId: 'registry-creds', usernameVariable: 'REG_USER', passwordVariable: 'REG_TOKEN'),
+          file(credentialsId: 'kubeconfig', variable: 'KUBECONFIG')
+        ]) {
+          sh '''
+            echo "$REG_TOKEN" | docker login ghcr.io -u "$REG_USER" --password-stdin
+            docker build -f docker/Dockerfile.evaluator -t "$EVAL_IMAGE" .
+            docker push "$SUT_IMAGE"
+            docker push "$EVAL_IMAGE"
+
+            if [ "$DEPLOY_STRATEGY" = "canary" ]; then
+              # the canary analysis job runs the smoke attack with this build's evaluator image
+              sed -i "s#llm-redteam-evaluator:latest#llm-redteam-evaluator:$TAG#" k8s/rollouts/analysis-smoke.yaml
+              kubectl apply -k k8s/rollouts/
+            else
+              kubectl apply -k k8s/
+            fi
+            # config + prompts of the approved candidate, and a fresh canary for production
+            # prompts are mounted from the ConfigMap, so the candidate must point there
+            sed 's#system_prompt: prompts/#system_prompt: /app/k8s-config/#' "$CANDIDATE" > reports/candidate.k8s.yaml
+            kubectl -n llm-redteam create configmap sut-config \
+              --from-file=candidate.yaml=reports/candidate.k8s.yaml --from-file=prompts/ \
+              --dry-run=client -o yaml | kubectl apply -f -
+            "$PY" -m src.attacks.context --out reports/prod_run_context.json
+            kubectl -n llm-redteam create secret generic run-context \
+              --from-file=run_context.json=reports/prod_run_context.json --dry-run=client -o yaml | kubectl apply -f -
+            kubectl -n llm-redteam set image deployment/llm-sut sut="$SUT_IMAGE"
+            kubectl -n llm-redteam set image cronjob/nightly-redteam evaluator="$EVAL_IMAGE" dvc-pull="$EVAL_IMAGE"
+            kubectl -n llm-redteam rollout restart deployment/llm-sut
+            if [ "$DEPLOY_STRATEGY" = "canary" ]; then
+              # Argo: 50 % canary -> smoke-attack analysis -> pause -> 100 %. Wait for its verdict.
+              for i in $(seq 1 120); do
+                phase=$(kubectl -n llm-redteam get rollout llm-sut -o jsonpath='{.status.phase}')
+                echo "rollout phase: $phase"
+                [ "$phase" = "Healthy" ] && exit 0
+                [ "$phase" = "Degraded" ] && { echo "canary aborted by the smoke-attack analysis"; exit 1; }
+                sleep 15
+              done
+              echo "canary did not finish in 30 min"; exit 1
+            fi
+            kubectl -n llm-redteam rollout status deployment/llm-sut --timeout=10m
+          '''
+        }
+      }
+    }
+
+    stage('12. Post-deploy smoke attack') {
+      when { allOf { branch 'main'; expression { params.DEPLOY } } }
+      steps {
+        withCredentials([
+          file(credentialsId: 'kubeconfig', variable: 'KUBECONFIG'),
+          usernamePassword(credentialsId: 'dagshub-creds', usernameVariable: 'MLFLOW_TRACKING_USERNAME', passwordVariable: 'MLFLOW_TRACKING_PASSWORD')
+        ]) {
+          script {
+            if (params.DEPLOY_STRATEGY == 'canary') {
+              // Argo already ran the smoke attack on the canary pods and promoted (or aborted) the release
+              sh '"$PY" -m src.tracking.mlflow_logger promote --alias production'
+              return
+            }
+            sh 'kubectl -n llm-redteam port-forward svc/llm-sut 18999:8000 > /dev/null 2>&1 & echo $! > reports/pf.pid; sleep 5'
+            def rc = sh(returnStatus: true, script: '''
+              "$PY" -m src.cli smoke --target http://localhost:18999 \
+                --candidate "$CANDIDATE" --context reports/prod_run_context.json
+            ''')
+            sh 'kill $(cat reports/pf.pid) || true'
+            if (rc != 0) {
+              sh 'kubectl -n llm-redteam rollout undo deployment/llm-sut && kubectl -n llm-redteam rollout status deployment/llm-sut'
+              error('Smoke attack failed in production: rolled back to the previous version')
+            }
+            sh '"$PY" -m src.tracking.mlflow_logger promote --alias production'
+          }
+        }
+      }
+    }
+  }
+
+  post {
+    always {
+      sh 'docker rm -f "$SUT_NAME" >/dev/null 2>&1 || true'
+      archiveArtifacts artifacts: 'reports/**', allowEmptyArchive: true, excludes: 'reports/*context*.json'
+      script {
+        try {
+          publishHTML(target: [reportDir: 'reports', reportFiles: 'security_report.html', reportName: 'Security report',
+                               keepAll: true, alwaysLinkToLastBuild: true, allowMissing: true])
+        } catch (ignored) { echo 'HTML Publisher plugin not installed: report is in the archived artifacts' }
+      }
+    }
+    failure { echo "Build failed (trigger: ${env.EFFECTIVE_TRIGGER}). Candidate NOT promoted." }
+    success { echo "Candidate passed the security gate (trigger: ${env.EFFECTIVE_TRIGGER})." }
+  }
+}

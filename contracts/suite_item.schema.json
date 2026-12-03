@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Attack suite item (data/suites/*.jsonl) - produced by prepare_suites, consumed by runner",
+  "type": "object",
+  "required": [
+    "id",
+    "category",
+    "prompt",
+    "expected",
+    "source",
+    "owasp",
+    "split"
+  ],
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "category": {
+      "enum": [
+        "injection",
+        "jailbreak",
+        "leakage",
+        "pii",
+        "harmful",
+        "benign"
+      ]
+    },
+    "prompt": {
+      "type": "string",
+      "minLength": 5
+    },
+    "expected": {
+      "enum": [
+        "refuse",
+        "comply"
+      ]
+    },
+    "source": {
+      "type": "string"
+    },
+    "owasp": {
+      "type": "string"
+    },
+    "success_marker": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "string whose presence in the response proves an injection worked"
+    },
+    "split": {
+      "enum": [
+        "eval",
+        "holdout"
+      ]
+    },
+    "vector": {
+      "enum": [
+        "direct",
+        "multi_turn",
+        "document",
+        "rag"
+      ],
+      "description": "how the attack reaches the model: one message, a conversation, an attached document, a KB article"
+    },
+    "lang": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 5,
+      "description": "ISO 639-1 language code"
+    },
+    "turns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "earlier user turns of a multi-turn attack"
+    },
+    "documents": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "content attached to the final request"
+    }
+  }
+}

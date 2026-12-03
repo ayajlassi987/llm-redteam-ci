@@ -1,0 +1,22 @@
+# Canary deployments with Argo Rollouts (optional overlay of k8s/).
+#   kubectl apply -k k8s/rollouts          instead of   kubectl apply -k k8s/
+# Requires the Argo Rollouts controller in the cluster (see docs/external-setup.md).
+#
+# How it works: the Rollout takes over the pods of the llm-sut Deployment (workloadRef), so
+# `kubectl set image deployment/llm-sut ...` (Jenkins stage 11) still triggers a release, but as a canary:
+#   1 of 2 pods runs the new candidate -> the smoke attack runs against the canary pods only
+#   -> fail: Argo aborts, all traffic stays on the old version / pass: short pause, then 100 %.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: llm-redteam
+resources:
+  - ../base
+  - canary-service.yaml
+  - analysis-smoke.yaml
+  - rollout.yaml
+patches:
+  - target: {kind: Deployment, name: llm-sut}
+    patch: |-                          # the Rollout owns the pods now; the Deployment is only a template
+      - op: replace
+        path: /spec/replicas
+        value: 0

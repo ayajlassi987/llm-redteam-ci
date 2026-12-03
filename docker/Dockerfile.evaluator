@@ -1,0 +1,21 @@
+# Evaluator image: attack runner, judge, metrics, gate, MLflow logging, reports, drift.
+# Used by Jenkins agents and by the nightly Kubernetes CronJob.
+FROM python:3.11-slim AS builder
+WORKDIR /build
+COPY pyproject.toml README.md ./
+COPY src ./src
+RUN pip install --no-cache-dir --upgrade pip wheel \
+ && pip wheel --no-cache-dir --wheel-dir /wheels ".[data,tracking]"
+
+FROM python:3.11-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/* \
+ && useradd --create-home --uid 10001 app
+WORKDIR /app
+COPY --from=builder /wheels /wheels
+RUN pip install --no-cache-dir /wheels/* dvc && rm -rf /wheels
+COPY . .
+RUN chown -R app:app /app
+USER app
+ENTRYPOINT ["python", "-m", "src.cli"]
+CMD ["evaluate", "--target", "http://sut:8000", "--mlflow"]

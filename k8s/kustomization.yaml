@@ -1,0 +1,6 @@
+# Default deployment (rolling update):  kubectl apply -k k8s/
+# Canary with Argo Rollouts:            kubectl apply -k k8s/rollouts/
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - base
