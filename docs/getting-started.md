@@ -244,6 +244,19 @@ and **AttackSuccessRateHigh** firing, and they appear in Alertmanager. (Alertman
 
 Traffic panels: send a few `/chat` requests (Part 4 commands) and watch *traffic* and *guardrail blocks*.
 
+**Dashboard next to Jenkins (WSL).** Jenkins already runs Ollama and the Pushgateway of the same Compose project, so
+start only Prometheus and Grafana, without touching them (`--no-deps`), and on a free Grafana port:
+`OLLAMA_PORT=11435 PUSHGATEWAY_PORT=9092 GRAFANA_PORT=3002 docker compose -f docker/docker-compose.yml up -d --no-deps prometheus grafana`.
+The Pushgateway only holds the **last** build, so the "over time" panels start when Prometheus starts. Earlier builds
+can be rebuilt from MLflow (same series, each run held until the next, real timestamps):
+
+```bash
+python -m src.monitoring.backfill --out reports/backfill.om      # MLFLOW_TRACKING_URI + DagsHub credentials set
+docker cp reports/backfill.om llm-redteam-ci-prometheus-1:/tmp/backfill.om
+docker exec llm-redteam-ci-prometheus-1 promtool tsdb create-blocks-from openmetrics /tmp/backfill.om /prometheus
+docker restart llm-redteam-ci-prometheus-1
+```
+
 ```powershell
 .\tasks.ps1 logs                       # follow logs
 .\tasks.ps1 down                       # stop (volumes are kept)

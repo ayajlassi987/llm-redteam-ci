@@ -105,6 +105,7 @@ services:
     volumes:
       - ../monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ../monitoring/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+      - prometheus:/prometheus          # keep the ASR history across restarts (and the MLflow backfill)
     depends_on: [sut, pushgateway, alertmanager]
 
   grafana:
@@ -121,5 +122,6 @@ services:
 volumes:
   ollama: {}
   mlflow: {}
+  prometheus: {}
   run-context: {}
   prompt-logs: {}
