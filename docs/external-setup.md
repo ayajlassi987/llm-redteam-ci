@@ -210,6 +210,30 @@ payload URL `https://<id>.ngrok-free.app/github-webhook/`, content type `applica
 
 ## 6. Kubernetes with kind
 
+**6.0 Laptop route with Jenkins (what this machine uses).** kind runs in WSL next to Jenkins, and Jenkins deploys to it
+with `k8s/overlays/kind/`. The images are loaded with `kind load` (no registry, no `registry-creds`), there is
+**no in-cluster Ollama** (the `ollama` Service points at the CI Ollama on host port `OLLAMA_PORT`, so the 3B model is
+not loaded twice), 1 SUT replica, and the CronJob is suspended. Rolling updates only.
+
+```bash
+# WSL, once
+sudo curl -fsSLo /usr/local/bin/kind https://github.com/kubernetes-sigs/kind/releases/latest/download/kind-linux-amd64
+sudo chmod +x /usr/local/bin/kind
+kind create cluster --name llm-redteam
+kind get kubeconfig --name llm-redteam > ~/llm-redteam.kubeconfig && chmod 600 ~/llm-redteam.kubeconfig
+```
+
+Jenkins: *Credentials* → **Secret file** `kubeconfig` = that file (`\\wsl$\Ubuntu\home\<user>\llm-redteam.kubeconfig`
+in the file picker); *System* → *Global properties* → env var **`KIND_CLUSTER` = `llm-redteam`**. Then *Build with
+Parameters* with **DEPLOY** ticked: stage 11 loads the images and rolls out, stage 12 smoke-attacks the deployed
+chatbot (port-forward) and moves `@production`, or rolls back to the previous image.
+Check by hand: `kubectl -n llm-redteam get pods`, `kubectl -n llm-redteam exec deploy/llm-sut -- python -c
+"import urllib.request;print(urllib.request.urlopen('http://localhost:8000/health').read().decode())"` →
+`"backend_reachable": true`. After a reboot the cluster container restarts with Docker; if not: `docker start
+llm-redteam-control-plane`.
+
+The steps below are the manual route (Windows PowerShell, in-cluster Ollama, ~10 GB of RAM for the cluster).
+
 **6.1 Install** (PowerShell): `winget install Kubernetes.kind` (kubectl is already installed). Open a new terminal.
 
 **6.2 Cluster and images**

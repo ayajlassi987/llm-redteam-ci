@@ -1,0 +1,13 @@
+# Address of the Ollama on the Docker host, as seen from the kind node, and its published port (OLLAMA_PORT).
+# Jenkins (stage 11) replaces both before applying: the IP of host.docker.internal inside the node (Docker
+# Desktop), or the gateway of the `kind` Docker network on a plain Docker Engine.
+# An ExternalName Service is not used on purpose: it cannot change the port, and 11434 on the host may be
+# another Ollama (e.g. a desktop app on the GPU).
+apiVersion: v1
+kind: Endpoints
+metadata:
+  name: ollama
+  namespace: llm-redteam
+subsets:
+  - addresses: [{ip: 192.168.65.254}]
+    ports: [{port: 11435}]

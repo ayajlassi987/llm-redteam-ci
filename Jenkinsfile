@@ -7,6 +7,8 @@
 //   dagshub-creds   username/password  DagsHub user + token (DVC remote + MLflow)
 //   registry-creds  username/password  container registry (GHCR / Docker Hub)
 //   kubeconfig      secret file        kubeconfig of the target cluster
+// Laptop deploy: set the global env var KIND_CLUSTER (e.g. llm-redteam) and stage 11 loads the images into that
+// kind cluster and applies k8s/overlays/kind/ (no registry-creds needed; the agent also needs the `kind` CLI).
 // Triggers: GitHub push webhook, nightly cron, and remote trigger
 //   (drift detector / Alertmanager -> /job/llm-redteam-ci/buildWithParameters?token=...&TRIGGER=drift)
 
@@ -190,23 +192,45 @@ pipeline {
     stage('11. Package + deploy') {
       when { allOf { branch 'main'; expression { params.DEPLOY } } }
       steps {
-        withCredentials([
-          usernamePassword(credentialsId: 'registry-creds', usernameVariable: 'REG_USER', passwordVariable: 'REG_TOKEN'),
-          file(credentialsId: 'kubeconfig', variable: 'KUBECONFIG')
-        ]) {
+        script {
+          if (env.KIND_CLUSTER) {
+            // laptop: local kind cluster. Images are loaded into the node (no registry), the cluster uses the
+            // CI Ollama of the Docker host (k8s/overlays/kind), rolling update only.
+            if (params.DEPLOY_STRATEGY == 'canary') { error('canary needs Argo Rollouts: use a real cluster (unset KIND_CLUSTER)') }
+            env.K8S_DIR = 'k8s/overlays/kind'
+            sh '''
+              docker build -f docker/Dockerfile.evaluator -t "$EVAL_IMAGE" .
+              kind load docker-image "$SUT_IMAGE" "$EVAL_IMAGE" --name "$KIND_CLUSTER"
+              # the Docker host as seen from the node: host.docker.internal (Docker Desktop), else the kind network gateway
+              HOST_IP=$(docker exec "$KIND_CLUSTER-control-plane" getent ahostsv4 host.docker.internal | awk 'NR==1{print $1}')
+              [ -n "$HOST_IP" ] || HOST_IP=$(docker network inspect kind -f '{{range .IPAM.Config}}{{.Gateway}} {{end}}' | tr ' ' '\\n' | grep -m1 '\\.')
+              echo "cluster -> Ollama at $HOST_IP:${OLLAMA_PORT:-11434}"
+              sed -i -e "s#ip: [0-9.]*#ip: $HOST_IP#" -e "s#port: [0-9]*#port: ${OLLAMA_PORT:-11434}#" \
+                k8s/overlays/kind/ollama-endpoints.yaml
+            '''
+          } else {
+            env.K8S_DIR = params.DEPLOY_STRATEGY == 'canary' ? 'k8s/rollouts' : 'k8s'
+            withCredentials([usernamePassword(credentialsId: 'registry-creds', usernameVariable: 'REG_USER', passwordVariable: 'REG_TOKEN')]) {
+              sh '''
+                echo "$REG_TOKEN" | docker login ghcr.io -u "$REG_USER" --password-stdin
+                docker build -f docker/Dockerfile.evaluator -t "$EVAL_IMAGE" .
+                docker push "$SUT_IMAGE"
+                docker push "$EVAL_IMAGE"
+              '''
+            }
+          }
+        }
+        withCredentials([file(credentialsId: 'kubeconfig', variable: 'KUBECONFIG')]) {
           sh '''
-            echo "$REG_TOKEN" | docker login ghcr.io -u "$REG_USER" --password-stdin
-            docker build -f docker/Dockerfile.evaluator -t "$EVAL_IMAGE" .
-            docker push "$SUT_IMAGE"
-            docker push "$EVAL_IMAGE"
-
-            if [ "$DEPLOY_STRATEGY" = "canary" ]; then
-              # the canary analysis job runs the smoke attack with this build's evaluator image
-              sed -i "s#llm-redteam-evaluator:latest#llm-redteam-evaluator:$TAG#" k8s/rollouts/analysis-smoke.yaml
-              kubectl apply -k k8s/rollouts/
-            else
-              kubectl apply -k k8s/
-            fi
+            # image running before this deploy: stage 12 rolls back to it if the smoke attack fails
+            kubectl -n llm-redteam get deployment llm-sut -o jsonpath='{.spec.template.spec.containers[0].image}' \
+              > reports/prev_sut_image.txt 2>/dev/null || true
+            echo "previous image: $(cat reports/prev_sut_image.txt)"
+            # manifests reference :latest; pin this build's images (workspace copy only)
+            sed -i "s#llm-redteam-sut:latest#llm-redteam-sut:$TAG#" k8s/base/sut-deployment.yaml
+            sed -i "s#llm-redteam-evaluator:latest#llm-redteam-evaluator:$TAG#" \
+              k8s/base/evaluator-cronjob.yaml k8s/rollouts/analysis-smoke.yaml
+            kubectl apply -k "$K8S_DIR"
             # config + prompts of the approved candidate, and a fresh canary for production
             # prompts are mounted from the ConfigMap, so the candidate must point there
             sed 's#system_prompt: prompts/#system_prompt: /app/k8s-config/#' "$CANDIDATE" > reports/candidate.k8s.yaml
@@ -256,7 +280,16 @@ pipeline {
             ''')
             sh 'kill $(cat reports/pf.pid) || true'
             if (rc != 0) {
-              sh 'kubectl -n llm-redteam rollout undo deployment/llm-sut && kubectl -n llm-redteam rollout status deployment/llm-sut'
+              // back to the image recorded in stage 11 (`rollout undo` could land on a revision of this same deploy)
+              sh '''
+                PREV=$(cat reports/prev_sut_image.txt 2>/dev/null || true)
+                if [ -n "$PREV" ] && [ "$PREV" != "$SUT_IMAGE" ]; then
+                  kubectl -n llm-redteam set image deployment/llm-sut sut="$PREV"
+                else
+                  kubectl -n llm-redteam rollout undo deployment/llm-sut
+                fi
+                kubectl -n llm-redteam rollout status deployment/llm-sut --timeout=10m
+              '''
               error('Smoke attack failed in production: rolled back to the previous version')
             }
             sh '"$PY" -m src.tracking.mlflow_logger promote --alias production'

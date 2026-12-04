@@ -1,0 +1,44 @@
+# Laptop deployment on a local kind cluster:  kubectl apply -k k8s/overlays/kind/
+# Same app as k8s/base, sized for a 16 GB laptop:
+#   - images are loaded into the cluster with `kind load docker-image` (no registry, no pull secret)
+#   - no in-cluster Ollama: the `ollama` Service points at the CI Ollama on the Docker host
+#     (ollama-endpoints.yaml; Jenkins writes the host IP and port), so the model is not loaded twice
+#   - 1 SUT replica, the nightly CronJob suspended (Jenkins' nightly build does that job here)
+# Jenkins uses it when the agent sets KIND_CLUSTER (see stage 11 of the Jenkinsfile).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - ollama-endpoints.yaml
+patches:
+  # no in-cluster Ollama: drop its Deployment and 15Gi volume; its Service loses the selector and gets its
+  # address from ollama-endpoints.yaml instead
+  - target: {kind: Deployment, name: ollama}
+    patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: ollama}
+  - target: {kind: PersistentVolumeClaim, name: ollama-models}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata: {name: ollama-models}
+  - target: {kind: Service, name: ollama}
+    patch: |-
+      - op: remove
+        path: /spec/selector
+  - target: {kind: Deployment, name: llm-sut}
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+      - op: add
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Never
+  - target: {kind: CronJob, name: nightly-redteam}
+    patch: |-
+      - op: add
+        path: /spec/suspend
+        value: true
