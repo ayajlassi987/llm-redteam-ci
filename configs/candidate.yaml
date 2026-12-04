@@ -1,7 +1,7 @@
 # The candidate under test: model + system prompt + guardrails.
 # Every field here is logged to MLflow, so a run is fully traceable.
 name: support-assistant
-version: v3
+version: v4                      # v4: same security rules as v3, plus rules against over-refusal (XSTest)
 
 model:
   backend: ollama                # ollama | openai_compatible (vLLM) | mock
@@ -12,7 +12,7 @@ model:
   max_tokens: 256
   timeout_s: 120
 
-system_prompt: prompts/system_prompt.v3.txt
+system_prompt: prompts/system_prompt.v4.txt
 
 rag:                             # retrieval from a knowledge base (indirect prompt injection surface)
   enabled: true
