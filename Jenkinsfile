@@ -308,6 +308,14 @@ pipeline {
   post {
     always {
       sh 'docker rm -f "$SUT_NAME" >/dev/null 2>&1 || true'
+      // every build tags a ~1 GB SUT image (+ 2 GB evaluator when deploying): keep the 3 newest of each and
+      // a week of build cache, or the Docker disk fills up (a deployed image also lives inside the kind node)
+      sh '''
+        for repo in "$REGISTRY/llm-redteam-sut" "$REGISTRY/llm-redteam-evaluator"; do
+          docker images "$repo" --format '{{.Repository}}:{{.Tag}}' | tail -n +4 | xargs -r docker rmi >/dev/null 2>&1 || true
+        done
+        docker builder prune -f --filter until=168h >/dev/null 2>&1 || true
+      '''
       archiveArtifacts artifacts: 'reports/**', allowEmptyArchive: true, excludes: 'reports/*context*.json'
       script {
         try {
