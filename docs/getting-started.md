@@ -319,7 +319,7 @@ using Docker Desktop's WSL integration.
 ```bash
 sudo apt update && sudo apt install -y openjdk-17-jre python3 python3-venv python3-pip git curl
 # Jenkins LTS
-sudo curl -fsSL -o /usr/share/keyrings/jenkins-keyring.asc https://pkg.jenkins.io/debian-stable/jenkins.io-2023.key
+sudo curl -fsSL -o /usr/share/keyrings/jenkins-keyring.asc https://pkg.jenkins.io/debian-stable/jenkins.io-2026.key
 echo "deb [signed-by=/usr/share/keyrings/jenkins-keyring.asc] https://pkg.jenkins.io/debian-stable binary/" \
   | sudo tee /etc/apt/sources.list.d/jenkins.list
 sudo apt update && sudo apt install -y jenkins
