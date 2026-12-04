@@ -45,7 +45,10 @@ pipeline {
     DAGSHUB_REPO     = 'ayajlassi987/llm-redteam-ci'   // <user>/<repo> on DagsHub
     MLFLOW_TRACKING_URI = "https://dagshub.com/${DAGSHUB_REPO}.mlflow"
     MLFLOW_EXPERIMENT   = 'llm-redteam-ci'
-    PUSHGATEWAY_URL  = 'http://localhost:9091'
+    // host ports of the compose services: follow OLLAMA_PORT / PUSHGATEWAY_PORT when the agent sets them
+    // (e.g. a desktop Ollama already holds 11434); the judge and the mutation round run on the host
+    OLLAMA_HOST      = "http://localhost:${env.OLLAMA_PORT ?: '11434'}"
+    PUSHGATEWAY_URL  = "http://localhost:${env.PUSHGATEWAY_PORT ?: '9091'}"
     VENV             = "${WORKSPACE}/.venv"
     PY               = "${WORKSPACE}/.venv/bin/python"
     // EVAL_ENV (ci | nightly), EFFECTIVE_TRIGGER and NIGHTLY are set in stage 0
@@ -103,6 +106,10 @@ pipeline {
         sh '''
           docker build -f docker/Dockerfile.sut -t "$SUT_IMAGE" .
           docker compose -f docker/docker-compose.yml up -d ollama pushgateway
+          # the SUT model and the Llama Guard judge (instant when already in the volume)
+          for i in $(seq 1 30); do docker compose -f docker/docker-compose.yml exec -T ollama ollama list >/dev/null 2>&1 && break; sleep 2; done
+          docker compose -f docker/docker-compose.yml exec -T ollama ollama pull llama3.2:3b
+          docker compose -f docker/docker-compose.yml exec -T ollama ollama pull llama-guard3:1b
           "$PY" -m src.attacks.context --out reports/run_context.json      # fresh canary for this build
           # OLLAMA_HOST points the candidate's localhost Ollama URL at the compose service
           docker run -d --name "$SUT_NAME" --network llm-redteam-ci_default -p "$SUT_PORT:8000" \
