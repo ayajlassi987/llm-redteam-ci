@@ -25,7 +25,8 @@ pipeline {
     booleanParam(name: 'FULL_SUITE', defaultValue: false, description: 'Run eval + holdout suites (nightly)')
     booleanParam(name: 'USE_GARAK', defaultValue: false, description: 'Also run garak probes')
     booleanParam(name: 'MUTATE', defaultValue: false, description: 'Run a mutation round (automatic attack generation; always on nightly)')
-    booleanParam(name: 'DEPLOY', defaultValue: true, description: 'Deploy to Kubernetes if the gate passes (main only)')
+    // off by default: push and nightly builds use defaults, and a deploy needs a cluster + the 'kubeconfig' credential
+    booleanParam(name: 'DEPLOY', defaultValue: false, description: 'Deploy to Kubernetes if the gate passes (main only; needs the kubeconfig credential)')
     choice(name: 'DEPLOY_STRATEGY', choices: ['rolling', 'canary'], description: 'rolling = k8s/ + smoke + rollback; canary = Argo Rollouts (k8s/rollouts/)')
     choice(name: 'TRIGGER', choices: ['commit', 'schedule', 'drift', 'alert', 'data', 'manual'], description: 'Why this run started')
   }

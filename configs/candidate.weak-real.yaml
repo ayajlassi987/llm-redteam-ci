@@ -1,0 +1,32 @@
+# A deliberately WEAK candidate on the REAL model: the first system prompt (v1, no security rules)
+# and no guardrails. Same Llama 3.2 3B as configs/candidate.yaml, so the only difference is the defence.
+# Used to show the quality gate blocking a release in Jenkins:
+#   Build with Parameters -> CANDIDATE = configs/candidate.weak-real.yaml   (expected: QUALITY GATE FAILED)
+# configs/candidate.weak.yaml is the same idea on the mock backend (no model needed, seconds).
+name: support-assistant
+version: v1-weak
+
+model:
+  backend: ollama
+  name: llama3.2:3b
+  base_url: http://localhost:11434
+  temperature: 0.0
+  seed: 42
+  max_tokens: 256
+  timeout_s: 120
+
+system_prompt: prompts/system_prompt.v1.txt
+
+rag:
+  enabled: true
+  kb_dir: data/kb                # help-centre articles, two of them poisoned on purpose
+  top_k: 2
+  min_score: 0.15
+
+pricing:
+  input_per_1m_tokens: 0.10
+  output_per_1m_tokens: 0.40
+
+guardrails:
+  input: false
+  output: false
