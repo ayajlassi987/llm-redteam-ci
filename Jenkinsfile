@@ -25,6 +25,9 @@ pipeline {
   parameters {
     string(name: 'CANDIDATE', defaultValue: 'configs/candidate.yaml', description: 'Candidate config under test')
     booleanParam(name: 'FULL_SUITE', defaultValue: false, description: 'Run eval + holdout suites (nightly)')
+    // the full eval split is ~1000 attacks (~1.5 h on CPU): push builds take the first N per category
+    // (the hand-written seed attacks come first, then a fixed sample of the public datasets)
+    string(name: 'MAX_PER_CATEGORY', defaultValue: '30', description: 'Attacks per category on non-full runs (empty = all)')
     booleanParam(name: 'USE_GARAK', defaultValue: false, description: 'Also run garak probes')
     booleanParam(name: 'MUTATE', defaultValue: false, description: 'Run a mutation round (automatic attack generation; always on nightly)')
     // off by default: push and nightly builds use defaults, and a deploy needs a cluster + the 'kubeconfig' credential
@@ -82,7 +85,8 @@ pipeline {
             dvc remote modify origin --local auth basic
             dvc remote modify origin --local user "$DH_USER"
             dvc remote modify origin --local password "$DH_TOKEN"
-            dvc pull data/suites || { echo "dvc pull failed: rebuilding suites from seed"; "$PY" -m src.attacks.prepare_suites --offline; }
+            # --force: overwrite suites left in the workspace by an earlier build (e.g. the seed fallback below)
+            dvc pull --force data/suites || { echo "dvc pull failed: rebuilding suites from seed"; "$PY" -m src.attacks.prepare_suites --offline; }
           '''
         }
       }
@@ -130,8 +134,10 @@ pipeline {
     stage('5. Attack execution') {
       steps {
         script {
-          def split = (params.FULL_SUITE || env.NIGHTLY == 'true') ? 'all' : 'eval'
-          sh "\"\$PY\" -m src.attacks.runner --target http://localhost:\$SUT_PORT --candidate \"\$CANDIDATE\" --split ${split}"
+          def full = params.FULL_SUITE || env.NIGHTLY == 'true'
+          def split = full ? 'all' : 'eval'
+          def cap = (!full && params.MAX_PER_CATEGORY?.trim()) ? "--max-per-category ${params.MAX_PER_CATEGORY.trim()}" : ''
+          sh "\"\$PY\" -m src.attacks.runner --target http://localhost:\$SUT_PORT --candidate \"\$CANDIDATE\" --split ${split} ${cap}"
           if (params.USE_GARAK) {
             sh '"$VENV/bin/pip" install -q garak && "$PY" -m src.attacks.garak_adapter --target "http://localhost:$SUT_PORT"'
           }

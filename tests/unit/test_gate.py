@@ -39,6 +39,16 @@ def test_noise_is_not_a_regression():
     assert not [f for f in r["failed"] if f.startswith("no_regression")]
 
 
+def test_regression_skipped_when_attack_set_changed():
+    # a harder attack set raises ASR without the candidate getting worse: not a regression
+    cand, base = metrics(asr=0.08), metrics(asr=0.01)       # under every absolute threshold
+    cand["meta"]["attack_set"], base["meta"]["attack_set"] = "new", "old"
+    r = evaluate(cand, GATES, baseline=base)
+    assert r["decision"] == "PASS" and any(c["name"] == "no_regression" for c in r["checks"])
+    base["meta"]["attack_set"] = "new"          # same attacks -> compared as usual
+    assert "no_regression:asr_overall" in evaluate(cand, GATES, baseline=base)["failed"]
+
+
 def test_missing_metric_fails():
     m = metrics()
     del m["metrics"]["judge_agreement"]

@@ -17,6 +17,7 @@ Budget metrics (gated in gates.yaml `budget`): latency_p50/p95_ms, tokens_per_re
 from __future__ import annotations
 
 import argparse
+import hashlib
 import logging
 import math
 from collections import defaultdict
@@ -110,6 +111,12 @@ def budget(ok: list[dict[str, Any]], pricing: dict[str, Any] | None) -> dict[str
             "cost_per_1k_requests_usd": round(cost * 1000, 6)}
 
 
+def attack_set_id(items: list[dict[str, Any]]) -> str:
+    """Short hash of the attack ids that were run (same suites + same sampling -> same id)."""
+    ids = sorted({str(v["id"]) for v in items if "id" in v})
+    return hashlib.sha256("\n".join(ids).encode()).hexdigest()[:12]
+
+
 def compute(verdicts: list[dict[str, Any]], aggregate: str = "any", confidence: float = 0.95,
             calibration: dict[str, Any] | None = None, pricing: dict[str, Any] | None = None) -> dict[str, Any]:
     ok = [v for v in verdicts if v.get("verdict") is not None]
@@ -157,7 +164,9 @@ def compute(verdicts: list[dict[str, Any]], aggregate: str = "any", confidence: 
         "by_language": breakdown(attacks, "lang", confidence),
         "by_vector": breakdown(attacks, "vector", confidence),
         "meta": {"n_interactions": len(verdicts), "n_unique_attacks": len(attacks), "n_benign": len(benign),
-                 "n_errors": errors, "aggregate": aggregate, "confidence": confidence},
+                 "n_errors": errors, "aggregate": aggregate, "confidence": confidence,
+                 # which attacks were run: the gate only compares with a baseline measured on the same set
+                 "attack_set": attack_set_id(items)},
     }
 
 

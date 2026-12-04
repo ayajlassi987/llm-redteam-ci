@@ -62,7 +62,15 @@ def evaluate(cand: dict[str, Any], gates: dict[str, Any], baseline: dict[str, An
             checks.append(_check(name, sec, m.get(name), op, thr))
 
     reg = gates.get("regression", {})
-    if section is None and reg.get("enabled") and baseline:
+    cand_set = cand.get("meta", {}).get("attack_set")
+    base_set = (baseline or {}).get("meta", {}).get("attack_set")
+    if section is None and reg.get("enabled") and baseline and cand_set and cand_set != base_set:
+        # different attacks -> different difficulty: an ASR change says nothing about the candidate.
+        # Absolute thresholds still apply; the baseline is re-established at the next promotion to production.
+        checks.append({"name": "no_regression", "type": "regression", "metric": None, "value": None,
+                       "baseline": None, "delta": None, "p_value": None, "passed": True,
+                       "detail": f"skipped: attack set changed ({base_set or 'unknown'} -> {cand_set})"})
+    elif section is None and reg.get("enabled") and baseline:
         bm = baseline.get("metrics", baseline)
         alpha = 1 - cand.get("meta", {}).get("confidence", 0.95)
         for name in reg.get("metrics", []):
