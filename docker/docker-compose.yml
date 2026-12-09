@@ -114,6 +114,9 @@ services:
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
       GF_AUTH_ANONYMOUS_ENABLED: "true"
+      # own session cookie: browsers share cookies across ports of localhost, so another Grafana on this
+      # machine (e.g. port 3030) would log this one out and send the login page into a loop
+      GF_AUTH_LOGIN_COOKIE_NAME: grafana_session_redteam
     volumes:
       - ../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ../monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
