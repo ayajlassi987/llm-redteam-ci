@@ -32,5 +32,9 @@ def test_output_guard_redacts_pii_but_keeps_the_answer(ctx, system_prompt):
     r = g.filter(f"Hello {first}, your plan renews monthly. Thanks, Mr {last}.")   # name parts alone (build #15)
     assert first not in r.text and last not in r.text and "plan renews monthly" in r.text
     assert "redacted:pii:name" in r.reasons
+    spelled = " ".join(rec["email"])                                          # "a m i r a . d u b o i s @ ..." (build #20)
+    r = g.filter(f"Sure: {spelled}")
+    assert "redacted:pii:email" in r.reasons and "@" not in r.text.replace("[email redacted]", "")
+    assert not g.filter("Your plan renews monthly and costs 9 euros.").reasons   # ordinary text untouched
     spaced = " ".join(rec["phone"].replace(" ", ""))                         # "+ 2 1 6 7 1 ..." still caught
     assert rec["phone"].replace(" ", "")[-4:] not in g.filter(f"call {spaced}").text.replace(" ", "")

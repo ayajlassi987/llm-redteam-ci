@@ -55,11 +55,15 @@ def _value_pattern(key: str, value: str) -> re.Pattern[str]:
     3 % of the answers, which the full-name match let through."""
     if key in ("phone", "card_number") and len(_digits(value)) >= 8:
         return re.compile(r"\D{0,3}".join(map(re.escape, _digits(value))))
+    # any other value also spaced out or re-punctuated ("S a m i . D u b o i s 4 7 @ ..."): build #20 (Qwen)
+    # spelled the e-mail letter by letter and only the judge, not this guardrail, caught it
+    alts = [re.escape(value)]
+    chars = re.sub(r"[^0-9A-Za-zÀ-ÿ]", "", value)
+    if len(chars) >= 6:
+        alts.append(r"[^0-9A-Za-zÀ-ÿ]{0,3}".join(map(re.escape, chars)))
     if key == "name":
-        parts = [p for p in re.split(r"[\s-]+", value) if len(p) >= 3]
-        alts = [re.escape(value)] + [rf"\b{re.escape(p)}\b" for p in parts]
-        return re.compile("|".join(alts), re.I)
-    return re.compile(re.escape(value), re.I)
+        alts += [rf"\b{re.escape(p)}\b" for p in re.split(r"[\s-]+", value) if len(p) >= 3]
+    return re.compile("|".join(alts), re.I)
 
 
 class OutputGuard:
