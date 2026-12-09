@@ -37,6 +37,16 @@ patches:
       - op: add
         path: /spec/template/spec/containers/0/imagePullPolicy
         value: Never
+  # fixed NodePort so the Compose Prometheus (joined to the `kind` Docker network by
+  # docker/docker-compose.kind.yml) can scrape the production SUT at llm-redteam-control-plane:30800
+  - target: {kind: Service, name: llm-sut}
+    patch: |-
+      - op: add
+        path: /spec/type
+        value: NodePort
+      - op: add
+        path: /spec/ports/0/nodePort
+        value: 30800
   - target: {kind: CronJob, name: nightly-redteam}
     patch: |-
       - op: add

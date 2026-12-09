@@ -1,0 +1,11 @@
+# Override for the laptop setup with a kind cluster: Prometheus also joins the `kind` Docker network,
+# so it can scrape the production SUT (NodePort 30800 on llm-redteam-control-plane, see prometheus.yml).
+# Use it together with the main file (the `kind` network exists once the cluster has been created):
+#   docker compose -f docker/docker-compose.yml -f docker/docker-compose.kind.yml up -d --no-deps prometheus
+services:
+  prometheus:
+    networks: [default, kind]
+
+networks:
+  kind:
+    external: true

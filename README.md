@@ -692,9 +692,12 @@ This is how the project runs day to day: Jenkins in Ubuntu (WSL), Docker Desktop
 3. Start the project services (Ollama on CPU, Pushgateway, Prometheus, Grafana) and the kind cluster:
    ```bash
    cd /mnt/c/Users/Aya/Documents/llm-redteam-ci
-   OLLAMA_PORT=11435 PUSHGATEWAY_PORT=9092 GRAFANA_PORT=3002 docker compose -f docker/docker-compose.yml up -d --no-deps ollama pushgateway prometheus grafana
    docker start llm-redteam-control-plane
+   OLLAMA_PORT=11435 PUSHGATEWAY_PORT=9092 GRAFANA_PORT=3002 docker compose -f docker/docker-compose.yml -f docker/docker-compose.kind.yml up -d --no-deps ollama pushgateway prometheus grafana
    ```
+   The second Compose file connects Prometheus to the cluster's `kind` network, so Grafana's live panels
+   (requests, guardrail blocks, latency, tokens) show the production chatbot (NodePort 30800). Those panels only move
+   when the chatbot gets traffic: the smoke attack after each deploy, or your own `/chat` requests.
 
 **Day to day**
 

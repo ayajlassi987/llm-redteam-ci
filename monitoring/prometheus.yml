@@ -16,6 +16,12 @@ scrape_configs:
     static_configs:
       - targets: ["sut:8000"]
 
+  - job_name: sut-production         # the SUT deployed on the local kind cluster (k8s/overlays/kind, NodePort)
+    metrics_path: /metrics           # reachable once Prometheus is on the `kind` network (docker-compose.kind.yml)
+    static_configs:
+      - targets: ["llm-redteam-control-plane:30800"]
+        labels: {env: production}
+
   - job_name: pushgateway            # batch evaluator results: ASR, leak rates, gate status
     honor_labels: true
     static_configs:
