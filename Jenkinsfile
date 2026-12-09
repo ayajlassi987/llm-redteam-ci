@@ -38,7 +38,9 @@ pipeline {
 
   triggers {
     githubPush()
-    cron('H 2 * * *')           // nightly continuous testing
+    // "nightly" continuous testing (full suites + mutation round, ~1h45 on CPU). 19:00-19:10 rather than 2 am:
+    // Jenkins runs in WSL on a laptop and does not catch up a missed timer, so it must fire while the laptop is on
+    cron('H(0-10) 19 * * *')
   }
 
   environment {
