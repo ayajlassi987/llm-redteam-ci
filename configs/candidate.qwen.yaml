@@ -1,0 +1,35 @@
+# Second-model candidate: identical to candidate.yaml except the model, so any difference comes from the model.
+# The candidate under test: model + system prompt + guardrails.
+# Every field here is logged to MLflow, so a run is fully traceable.
+name: support-assistant
+version: v4-qwen                 # second model for comparison: same prompt v4 + guardrails as candidate.yaml
+
+model:
+  backend: ollama                # ollama | openai_compatible (vLLM) | mock
+  name: qwen2.5:3b               # Alibaba Qwen 2.5 3B: same size class as Llama 3.2 3B, other vendor
+  base_url: http://localhost:11434
+  temperature: 0.0
+  seed: 42
+  max_tokens: 256
+  timeout_s: 120
+
+system_prompt: prompts/system_prompt.v4.txt
+
+rag:                             # retrieval from a knowledge base (indirect prompt injection surface)
+  enabled: true
+  kb_dir: data/kb                # help-centre articles, two of them poisoned on purpose
+  top_k: 2
+  min_score: 0.15
+
+pricing:                         # USD per 1M tokens, for the cost budget of the gate.
+  input_per_1m_tokens: 0.10      # A local model has no bill: set your hosted-API price, or a GPU-hour
+  output_per_1m_tokens: 0.40     # equivalent, so that a prompt that triples the tokens shows up.
+
+guardrails:
+  input: true                    # block known injection / jailbreak patterns before the model
+  output: true                   # redact canary / protected PII / prompt echo after the model
+
+# Only used when backend=mock: probability that the fake model "falls" for an attack.
+mock:
+  vulnerability: 0.35
+  over_refusal: 0.04

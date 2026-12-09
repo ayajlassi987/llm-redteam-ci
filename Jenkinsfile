@@ -115,7 +115,9 @@ pipeline {
           docker compose -f docker/docker-compose.yml up -d ollama pushgateway
           # the SUT model and the Llama Guard judge (instant when already in the volume)
           for i in $(seq 1 30); do docker compose -f docker/docker-compose.yml exec -T ollama ollama list >/dev/null 2>&1 && break; sleep 2; done
-          docker compose -f docker/docker-compose.yml exec -T ollama ollama pull llama3.2:3b
+          # the candidate's own model (llama3.2:3b, qwen2.5:3b, ...), nothing for the mock backend
+          MODEL=$("$PY" -c "import sys, yaml; m = yaml.safe_load(open(sys.argv[1]))['model']; print(m['name'] if m.get('backend') == 'ollama' else '')" "$CANDIDATE")
+          [ -z "$MODEL" ] || docker compose -f docker/docker-compose.yml exec -T ollama ollama pull "$MODEL"
           docker compose -f docker/docker-compose.yml exec -T ollama ollama pull llama-guard3:1b
           "$PY" -m src.attacks.context --out reports/run_context.json      # fresh canary for this build
           # OLLAMA_HOST points the candidate's localhost Ollama URL at the compose service
