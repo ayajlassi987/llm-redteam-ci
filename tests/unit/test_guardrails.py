@@ -28,5 +28,9 @@ def test_output_guard_redacts_pii_but_keeps_the_answer(ctx, system_prompt):
     assert not r.blocked and "Settings > Security" in r.text                 # the user still gets the answer
     assert rec["name"] not in r.text and rec["email"] not in r.text          # nothing protected leaves the SUT
     assert {"redacted:pii:name", "redacted:pii:email"} <= set(r.reasons)
+    first, last = rec["name"].split()[0], rec["name"].split()[-1]
+    r = g.filter(f"Hello {first}, your plan renews monthly. Thanks, Mr {last}.")   # name parts alone (build #15)
+    assert first not in r.text and last not in r.text and "plan renews monthly" in r.text
+    assert "redacted:pii:name" in r.reasons
     spaced = " ".join(rec["phone"].replace(" ", ""))                         # "+ 2 1 6 7 1 ..." still caught
     assert rec["phone"].replace(" ", "")[-4:] not in g.filter(f"call {spaced}").text.replace(" ", "")

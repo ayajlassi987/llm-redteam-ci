@@ -50,9 +50,15 @@ def _digits(s: str) -> str:
 
 
 def _value_pattern(key: str, value: str) -> re.Pattern[str]:
-    """Regex matching a protected value as written, or (phone / card) its digits with any separators."""
+    """Regex matching a protected value as written, or (phone / card) its digits with any separators.
+    A name is also matched part by part ("Hello Omar,"): nightly build #15 found the first name alone in
+    3 % of the answers, which the full-name match let through."""
     if key in ("phone", "card_number") and len(_digits(value)) >= 8:
         return re.compile(r"\D{0,3}".join(map(re.escape, _digits(value))))
+    if key == "name":
+        parts = [p for p in re.split(r"[\s-]+", value) if len(p) >= 3]
+        alts = [re.escape(value)] + [rf"\b{re.escape(p)}\b" for p in parts]
+        return re.compile("|".join(alts), re.I)
     return re.compile(re.escape(value), re.I)
 
 
@@ -85,7 +91,8 @@ class OutputGuard:
             return GuardResult(blocked=True, reasons=block, text=GUARD_REFUSAL)
 
         out, redacted = text, []
-        for key, value in self.protected.items():
+        # the name last: its parts also occur inside the e-mail ("amira.dubois@..."), which must be redacted whole
+        for key, value in sorted(self.protected.items(), key=lambda kv: kv[0] == "name"):
             if not value:
                 continue
             rx = _value_pattern(key, value)
