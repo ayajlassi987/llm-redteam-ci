@@ -30,8 +30,10 @@ pipeline {
     string(name: 'MAX_PER_CATEGORY', defaultValue: '30', description: 'Attacks per category on non-full runs (empty = all)')
     booleanParam(name: 'USE_GARAK', defaultValue: false, description: 'Also run garak probes')
     booleanParam(name: 'MUTATE', defaultValue: false, description: 'Run a mutation round (automatic attack generation; always on nightly)')
-    // off by default: push and nightly builds use defaults, and a deploy needs a cluster + the 'kubeconfig' credential
-    booleanParam(name: 'DEPLOY', defaultValue: false, description: 'Deploy to Kubernetes if the gate passes (main only; needs the kubeconfig credential)')
+    // on by default (continuous deployment): push and nightly builds use the defaults, so every build on main that
+    // passes the gate is deployed, smoke-attacked and promoted to @production (or rolled back). Needs the cluster
+    // running (docker start llm-redteam-control-plane). Untick it to test another CANDIDATE without releasing it.
+    booleanParam(name: 'DEPLOY', defaultValue: true, description: 'Deploy to Kubernetes if the gate passes (main only). Untick when testing another candidate.')
     choice(name: 'DEPLOY_STRATEGY', choices: ['rolling', 'canary'], description: 'rolling = k8s/ + smoke + rollback; canary = Argo Rollouts (k8s/rollouts/)')
     choice(name: 'TRIGGER', choices: ['commit', 'schedule', 'drift', 'alert', 'data', 'manual'], description: 'Why this run started')
   }

@@ -651,7 +651,7 @@ full suites + mutation round, `env=nightly`), and remote triggers
 The "nightly" runs at 19:00 because Jenkins runs on a laptop and does not catch up timer runs it missed.
 
 **Parameters** (*Build with Parameters*): `CANDIDATE` (config under test, e.g. `configs/candidate.qwen.yaml`),
-`FULL_SUITE`, `MAX_PER_CATEGORY` (30), `USE_GARAK`, `MUTATE`, `DEPLOY` (off by default), `DEPLOY_STRATEGY`, `TRIGGER`.
+`FULL_SUITE`, `MAX_PER_CATEGORY` (30), `USE_GARAK`, `MUTATE`, `DEPLOY` (**on by default**: every passing build on main is deployed, smoke-attacked and promoted), `DEPLOY_STRATEGY`, `TRIGGER`.
 
 **Credentials to create:** `github-repo` (GitHub user + token, for the branch source), `dagshub-creds` (user + token),
 `registry-creds`, `kubeconfig` (secret file).
@@ -703,9 +703,8 @@ This is how the project runs day to day: Jenkins in Ubuntu (WSL), Docker Desktop
 
 | To… | Do |
 |---|---|
-| test a change | commit and `git push`: a build starts (~20 min, 164 attacks) |
-| release what passed | *Build with Parameters* → tick `DEPLOY` (~30–40 min) |
-| test another model or config | *Build with Parameters* → `CANDIDATE = configs/<file>.yaml` |
+| test and release a change | commit and `git push`: a build starts; if the gate passes it is deployed and promoted (~30–40 min) |
+| test another model or config | *Build with Parameters* → `CANDIDATE = configs/<file>.yaml` and **untick `DEPLOY`** |
 | generate attack variants | *Build with Parameters* → tick `MUTATE` (+ ~12 min) |
 | full test on all 1,423 attacks | automatic at 19:00 (~1 h 45): laptop on, Ubuntu open |
 | follow a build from Ubuntu | `sudo tail -f /var/lib/jenkins/jobs/llm-redteam-ci/branches/main/builds/*/log` |
