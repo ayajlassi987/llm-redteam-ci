@@ -9,7 +9,7 @@
 //   kubeconfig      secret file        kubeconfig of the target cluster
 // Laptop deploy: set the global env var KIND_CLUSTER (e.g. llm-redteam) and stage 11 loads the images into that
 // kind cluster and applies k8s/overlays/kind/ (no registry-creds needed; the agent also needs the `kind` CLI).
-// Triggers: GitHub push webhook, nightly cron, and remote trigger
+// Triggers: GitHub push webhook and remote trigger (the nightly timer is off; see `triggers` below)
 //   (drift detector / Alertmanager -> /job/llm-redteam-ci/buildWithParameters?token=...&TRIGGER=drift)
 
 pipeline {
@@ -40,9 +40,9 @@ pipeline {
 
   triggers {
     githubPush()
-    // "nightly" continuous testing (full suites + mutation round, ~1h45 on CPU). 19:00-19:10 rather than 2 am:
-    // Jenkins runs in WSL on a laptop and does not catch up a missed timer, so it must fire while the laptop is on
-    cron('H(0-10) 19 * * *')
+    // No timer: the daily full run (all suites + mutation round, ~1h45 on CPU) was switched off when the project
+    // was wrapped up. To run it by hand: Build with Parameters -> FULL_SUITE + MUTATE. To schedule it again, add
+    // e.g. cron('H(0-10) 19 * * *') here (stage 0 still recognises a timer build as the nightly run).
   }
 
   environment {

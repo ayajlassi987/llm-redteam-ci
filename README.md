@@ -645,10 +645,12 @@ The `Jenkinsfile` implements the stages of [section 6](#6-pipeline-stages-in-det
 | 12 Smoke attack | rolling: 30 attacks on production, then `@production`; canary: Argo already ran it | smoke fails → **rollback to the recorded image** |
 | Post | archive `reports/`, remove the test container, keep only the 3 newest SUT / evaluator images and a week of build cache | — |
 
-**Triggers:** GitHub push webhook, a daily `cron('H(0-10) 19 * * *')` run at 19:00 (detected from the build cause:
-full suites + mutation round, `env=nightly`), and remote triggers
+**Triggers:** GitHub push webhook and remote triggers
 (`/job/llm-redteam-ci/buildWithParameters?token=...&TRIGGER=drift|alert|data`) used by the drift detector and Alertmanager.
-The "nightly" runs at 19:00 because Jenkins runs on a laptop and does not catch up timer runs it missed.
+The daily full run (all 1,423 attacks + mutation round, `env=nightly`) ran on a timer at 19:00 during the project
+(builds #15 and #26) and is now **switched off**. Run it by hand with *Build with Parameters → `FULL_SUITE` + `MUTATE`*,
+or schedule it again by adding `cron('H(0-10) 19 * * *')` to the `triggers` block: a timer build is still detected
+as the nightly run.
 
 **Parameters** (*Build with Parameters*): `CANDIDATE` (config under test, e.g. `configs/candidate.qwen.yaml`),
 `FULL_SUITE`, `MAX_PER_CATEGORY` (30), `USE_GARAK`, `MUTATE`, `DEPLOY` (**on by default**: every passing build on main is deployed, smoke-attacked and promoted), `DEPLOY_STRATEGY`, `TRIGGER`.
@@ -706,7 +708,7 @@ This is how the project runs day to day: Jenkins in Ubuntu (WSL), Docker Desktop
 | test and release a change | commit and `git push`: a build starts; if the gate passes it is deployed and promoted (~30–40 min) |
 | test another model or config | *Build with Parameters* → `CANDIDATE = configs/<file>.yaml` and **untick `DEPLOY`** |
 | generate attack variants | *Build with Parameters* → tick `MUTATE` (+ ~12 min) |
-| full test on all 1,423 attacks | automatic at 19:00 (~1 h 45): laptop on, Ubuntu open |
+| full test on all 1,423 attacks | *Build with Parameters* → tick `FULL_SUITE` + `MUTATE` (~1 h 45; the 19:00 timer is off) |
 | follow a build from Ubuntu | `sudo tail -f /var/lib/jenkins/jobs/llm-redteam-ci/branches/main/builds/*/log` |
 | run without Jenkins | `.\tasks.ps1 eval` (full evaluation), `.\tasks.ps1 help` (all commands) |
 
