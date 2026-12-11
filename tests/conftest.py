@@ -8,6 +8,13 @@ from src.attacks import context as run_context
 from src.common import load_params, resolve
 
 
+@pytest.fixture(autouse=True)
+def _no_live_monitoring(monkeypatch):
+    """Tests never push to a real Pushgateway: Jenkins sets PUSHGATEWAY_URL for the whole build, and the
+    integration test's mock evaluation (candidate v2-mock) showed up in the production Grafana dashboard."""
+    monkeypatch.delenv("PUSHGATEWAY_URL", raising=False)
+
+
 @pytest.fixture(scope="session")
 def params():
     p = copy.deepcopy(load_params())

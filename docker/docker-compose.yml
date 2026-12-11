@@ -90,6 +90,11 @@ services:
   pushgateway:
     image: prom/pushgateway:v1.10.0
     ports: ["${PUSHGATEWAY_PORT:-9091}:9091"]
+    # keep the last pushed results on disk: without it a restart empties the Pushgateway and Grafana's
+    # "last run" panels stay blank until the next build
+    command: ["--persistence.file=/data/pushgateway.db", "--persistence.interval=1m"]
+    volumes:
+      - pushgateway:/data
 
   alertmanager:
     image: prom/alertmanager:v0.27.0
@@ -126,5 +131,6 @@ volumes:
   ollama: {}
   mlflow: {}
   prometheus: {}
+  pushgateway: {}
   run-context: {}
   prompt-logs: {}
